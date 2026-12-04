@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a1916">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Landmarks">
+<title>Landmarks: staff to keys</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  :root {
+    --bg: #1a1916; --bg2: #24221e; --line: #36332d; --ink: #ece6da; --dim: #9b9488;
+    --paper: #f5f0e4; --paper-ink: #1d1b18; --accent: #e3a83b; --ok: #4fb07a; --bad: #e0614f;
+    --r: 14px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); height: 100%; }
+  body { display: flex; flex-direction: column; min-height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+  header { display: flex; align-items: center; gap: 10px; padding: 12px 16px 6px; }
+  .brand { font-weight: 700; letter-spacing: .02em; font-size: 17px; }
+  .brand span { color: var(--accent); }
+  .spacer { flex: 1; }
+  .iconbtn { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; color: var(--dim); }
+  .iconbtn:active { background: var(--bg2); }
+  .iconbtn svg { width: 22px; height: 22px; }
+
+  .levels { display: flex; gap: 8px; overflow-x: auto; padding: 6px 16px 10px; scrollbar-width: none; }
+  .levels::-webkit-scrollbar { display: none; }
+  .chip { flex: none; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); font-size: 14px; white-space: nowrap; }
+  .chip.on { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+
+  main { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 4px 16px 12px; max-width: 560px; width: 100%; margin: 0 auto; }
+  .card { background: var(--paper); border-radius: var(--r); position: relative; overflow: hidden;
+    box-shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 10px 30px rgba(0,0,0,.35); transition: box-shadow .2s; }
+  .card.ok { box-shadow: 0 0 0 3px var(--ok), 0 10px 30px rgba(0,0,0,.35); }
+  .card.bad { box-shadow: 0 0 0 3px var(--bad), 0 10px 30px rgba(0,0,0,.35); }
+  #staff { padding: 18px 6px 4px; }
+  #staff svg { display: block; width: 100%; height: auto; }
+  .mastery { position: absolute; top: 10px; right: 12px; font-size: 12px; color: #8a8273; font-variant-numeric: tabular-nums; }
+  .modeTag { position: absolute; top: 10px; left: 12px; font-size: 12px; color: #8a8273; }
+
+  .status { min-height: 52px; text-align: center; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+  .status .big { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .status .small { font-size: 14px; color: var(--dim); }
+  .big.ok { color: var(--ok); } .big.bad { color: var(--bad); }
+
+  #kbd svg { display: block; width: 100%; height: auto; }
+  .kbdwrap { background: var(--bg2); border-radius: var(--r); padding: 10px 8px 6px; }
+  .kbdlabel { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); padding: 4px 4px 0; }
+
+  .controls { display: flex; gap: 10px; align-items: center; }
+  .meter { flex: 1; height: 6px; background: var(--bg2); border-radius: 3px; overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .05s linear; }
+  .btn { padding: 12px 16px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); font-weight: 600; font-size: 15px; }
+  .btn.primary { background: var(--accent); color: #1a1916; border-color: var(--accent); }
+  .btn.okb { background: var(--ok); color: #0f1a13; border-color: var(--ok); }
+  .btn.badb { background: var(--bad); color: #1d0f0c; border-color: var(--bad); }
+  .tapRow { display: none; gap: 10px; }
+  .tapRow .btn { flex: 1; }
+  .session { font-size: 13px; color: var(--dim); text-align: center; font-variant-numeric: tabular-nums; }
+
+  /* sheets */
+  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: none; z-index: 10; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: 85dvh; overflow-y: auto; background: var(--bg2);
+    border-radius: 18px 18px 0 0; padding: 8px 18px calc(18px + env(safe-area-inset-bottom)); z-index: 11;
+    transform: translateY(105%); transition: transform .25s ease; max-width: 600px; margin: 0 auto; }
+  .sheet.open { transform: none; }
+  .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 4px auto 12px; }
+  .sheet h2 { font-size: 18px; margin: 4px 0 14px; }
+  .sheethead { display: flex; justify-content: space-between; align-items: baseline; }
+  .done { color: var(--accent); font-weight: 600; font-size: 15px; padding: 6px 0 6px 12px; }
+  .sheet h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 18px 0 8px; font-weight: 600; }
+  .seg { display: flex; background: var(--bg); border-radius: 10px; padding: 3px; gap: 3px; }
+  .seg button { flex: 1; padding: 9px 6px; border-radius: 8px; color: var(--dim); font-size: 14px; }
+  .seg button.on { background: var(--line); color: var(--ink); font-weight: 600; }
+  .note { font-size: 13px; color: var(--dim); line-height: 1.45; margin: 8px 0 0; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
+  .toggle { width: 46px; height: 28px; border-radius: 14px; background: var(--line); position: relative; flex: none; }
+  .toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); transition: transform .2s; }
+  .toggle.on { background: var(--accent); } .toggle.on::after { transform: translateX(18px); }
+  .slowlist { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 14px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .slowlist .h { color: var(--dim); font-size: 12px; }
+  .danger { color: var(--bad); font-size: 14px; padding: 10px 0; }
+
+  /* start overlay */
+  #start { position: fixed; inset: 0; background: var(--bg); z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 28px; text-align: center; }
+  #start h1 { margin: 0; font-size: 30px; } #start h1 span { color: var(--accent); }
+  #start p { margin: 0; color: var(--dim); max-width: 340px; line-height: 1.5; }
+  #start .btn { min-width: 220px; }
+  .err { color: var(--bad); font-size: 14px; max-width: 340px; }
+</style>
+</head>
+<body>
+
+<div id="start">
+  <h1>Land<span>marks</span></h1>
+  <p>Read the note, find it on the keys without looking down, and play it. The app listens and times you.</p>
+  <button class="btn primary" id="startMic">Start with microphone</button>
+  <button class="btn" id="startMidi">Use a MIDI keyboard</button>
+  <button class="btn" id="startTap">No audio (self-check)</button>
+  <div class="err" id="startErr"></div>
+</div>
+
+<header>
+  <div class="brand">Land<span>marks</span></div>
+  <div class="spacer"></div>
+  <button class="iconbtn" id="openStats" aria-label="Progress">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+  </button>
+  <button class="iconbtn" id="openSettings" aria-label="Settings">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+  </button>
+</header>
+
+<nav class="levels" id="levels"></nav>
+
+<main>
+  <div class="card" id="card">
+    <div class="modeTag" id="modeTag"></div>
+    <div class="mastery" id="mastery"></div>
+    <div id="staff"></div>
+  </div>
+
+  <div class="status">
+    <div class="big" id="big">&nbsp;</div>
+    <div class="small" id="small">&nbsp;</div>
+  </div>
+
+  <div class="kbdwrap">
+    <div id="kbd"></div>
+    <div class="kbdlabel"><span>C2</span><span>Middle C</span><span>C6</span></div>
+  </div>
+
+  <div class="controls" id="listenRow">
+    <div class="meter"><i id="meter"></i></div>
+    <button class="btn" id="skip">Skip</button>
+  </div>
+  <div class="tapRow" id="tapReveal"><button class="btn primary" id="reveal">Show answer</button></div>
+  <div class="tapRow" id="tapGrade"><button class="btn badb" id="gradeMiss">Missed</button><button class="btn okb" id="gradeOk">Got it</button></div>
+
+  <div class="session" id="session"></div>
+</main>
+
+<div class="scrim" id="scrim"></div>
+
+<section class="sheet" id="settings">
+  <div class="grab"></div>
+  <div class="sheethead"><h2>Settings</h2><button class="done" data-close>Done</button></div>
+  <h3>Input</h3>
+  <div class="seg" id="segInput">
+    <button data-v="mic">Microphone</button><button data-v="midi">MIDI</button><button data-v="tap">Self-check</button>
+  </div>
+  <p class="note" id="inputNote"></p>
+  <h3>Notes</h3>
+  <div class="seg" id="segNotes">
+    <button data-v="single">Single</button><button data-v="dyad">Dyads</button><button data-v="mix">Mix</button>
+  </div>
+  <p class="note">Each dyad's bottom note comes from the current level, and the top note is a 2nd through a 7th above it. Over the mic, octaves are left out because they can't be told apart reliably. In MIDI mode, octaves are included.</p>
+  <h3>Display</h3>
+  <div class="row"><span>Mark landmark keys on the keyboard</span><button class="toggle" id="tLandmarks"></button></div>
+  <div class="row"><span>Middle C on both staves</span><button class="toggle" id="tMidC"></button></div>
+  <h3>Mic</h3>
+  <div class="row"><span>Sensitivity</span>
+    <div class="seg" id="segSens" style="width:200px"><button data-v="low">Low</button><button data-v="mid">Mid</button><button data-v="high">High</button></div>
+  </div>
+  <p class="note">Play without the sustain pedal, and lift each key before the next card. If the app picks up room noise, set sensitivity to Low. If it misses soft notes, set it to High.</p>
+</section>
+
+<section class="sheet" id="stats">
+  <div class="grab"></div>
+  <div class="sheethead"><h2>Progress</h2><button class="done" data-close>Done</button></div>
+  <div id="heat"></div>
+  <div class="kbdlabel" style="padding:4px 0 0"><span>green = under 1.5 s</span><span>amber = slower</span><span>red = misses</span></div>
+  <h3>Slowest right now</h3>
+  <div class="slowlist" id="slowlist"></div>
+  <h3>Data</h3>
+  <button class="danger" id="resetStats">Reset all progress</button>
+</section>
+
+<script src="vexflow-bravura.js"></script>
+<script src="detector.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
