@@ -3,6 +3,7 @@
   'use strict';
   const VF = Vex.Flow;
   const $ = (id) => document.getElementById(id);
+  const DEBUG = /[?&]debug/.test(location.search);
 
   // ---------- music helpers ----------
   const LETTERS = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
@@ -13,6 +14,7 @@
   const WHITES = []; for (let m = LOW; m <= HIGH; m++) if (isWhite(m)) WHITES.push(m);
   const wIndex = (m) => WHITES.indexOf(m);
   const wStep = (m, k) => WHITES[wIndex(m) + k];
+  const RH_MIN = 53, LH_MAX = 67; // "Either" span: Bass F (F3) .. Treble G (G4)
 
   const LANDMARKS = {
     36: 'Low C, 2 ledger lines below the bass staff',
@@ -26,13 +28,14 @@
     84: 'High C, 2 ledger lines above the treble staff',
   };
   const LM = Object.keys(LANDMARKS).map(Number);
+  const lmShort = (m) => LANDMARKS[m].split(',')[0];
 
   const around = (set, d) => {
     const out = new Set(set);
     for (const m of set) for (let k = -d; k <= d; k++) { const n = wStep(m, k); if (n !== undefined) out.add(n); }
     return [...out].sort((a, b) => a - b);
   };
-  const LEVELS = [
+  const PRESETS = [
     { id: 'anchors', label: 'Anchors', notes: [53, 60, 67] },
     { id: 'cs', label: '+ the Cs', notes: [48, 53, 60, 67, 72] },
     { id: 'guides', label: 'Outer guides', notes: LM },
@@ -41,104 +44,182 @@
     { id: 'all', label: 'Everything', notes: WHITES.slice() },
   ];
 
+  function nearestLandmarks(m) {
+    let best = Infinity, out = [];
+    for (const l of LM) {
+      const d = Math.abs(wIndex(m) - wIndex(l));
+      if (d < best) { best = d; out = [l]; } else if (d === best) out.push(l);
+    }
+    return out;
+  }
   function describe(m) {
     if (LANDMARKS[m]) return LANDMARKS[m];
-    let best = null;
-    for (const l of LM) { const d = wIndex(m) - wIndex(l); if (!best || Math.abs(d) < Math.abs(best.d)) best = { l, d }; }
-    const n = Math.abs(best.d);
-    const ln = LANDMARKS[best.l].split(',')[0];
-    return `${n === 1 ? 'a step' : n === 2 ? 'a skip (3rd)' : n + ' steps'} ${best.d > 0 ? 'above' : 'below'} ${ln}`;
+    const l = nearestLandmarks(m)[0], d = wIndex(m) - wIndex(l), n = Math.abs(d);
+    return `${n === 1 ? 'a step' : n === 2 ? 'a skip (3rd)' : n + ' steps'} ${d > 0 ? 'above' : 'below'} ${lmShort(l)}`;
   }
   const IV = ['', '2nd', '3rd', '4th', '5th', '6th', '7th', 'octave'];
+  const HAND = { R: { short: 'RH', long: 'Right hand', color: '#c2571f' }, L: { short: 'LH', long: 'Left hand', color: '#2a6f9b' } };
 
   // ---------- storage ----------
   const store = {
     get(k, d) { try { const v = localStorage.getItem('landmarks.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem('landmarks.' + k, JSON.stringify(v)); } catch {} },
   };
-  const S = Object.assign({ input: 'mic', notes: 'single', level: 'anchors', showLM: true, midC: true, sens: 'mid' }, store.get('settings', {}));
-  let stats = store.get('stats', {}); // id -> {n, miss, ema, last}
+  const S = Object.assign(
+    { input: 'mic', notes: 'single', level: 'anchors', showLM: true, midC: true, sens: 'mid', hands: 'off', fingers: false, weakN: '6' },
+    store.get('settings', {})
+  );
+  let stats = store.get('stats', {}); // card id -> {n, miss, ema, last}
+  let sets = store.get('sets', []);   // [{id, name, notes, auto?, made?, weak?}]
   const saveS = () => store.set('settings', S);
   const saveStats = () => store.set('stats', stats);
+  const saveSets = () => store.set('sets', sets);
 
-  // ---------- items ----------
+  // ---------- cards ----------
+  function source() {
+    if (S.level.startsWith('set:')) {
+      const st = sets.find((x) => 'set:' + x.id === S.level);
+      if (st) return { label: st.name, notes: st.notes.slice().sort((a, b) => a - b) };
+      S.level = 'anchors'; saveS();
+    }
+    const p = PRESETS.find((l) => l.id === S.level) || PRESETS[0];
+    return { label: p.label, notes: p.notes };
+  }
+  const handMode = () => (S.hands === 'off' && S.fingers ? 'staff' : S.hands);
+  function handsFor(keys, clef) {
+    const lo = keys[0], hi = keys[keys.length - 1], natural = clef === 'treble' ? 'R' : 'L';
+    const canR = lo >= RH_MIN, canL = hi <= LH_MAX;
+    switch (handMode()) {
+      case 'staff': return [natural];
+      case 'either': { const h = []; if (canR) h.push('R'); if (canL) h.push('L'); return h.length ? h : [natural]; }
+      case 'R': return canR || clef === 'treble' ? ['R'] : [];
+      case 'L': return canL || clef === 'bass' ? ['L'] : [];
+      default: return [null];
+    }
+  }
   function buildItems() {
-    const lvl = LEVELS.find((l) => l.id === S.level) || LEVELS[0];
-    const items = [];
-    const addSingle = (m) => {
-      if (m === 60) {
-        items.push({ keys: [60], clef: 'treble' });
-        if (S.midC) items.push({ keys: [60], clef: 'bass' });
-      } else items.push({ keys: [m], clef: m > 60 ? 'treble' : 'bass' });
-    };
-    const addDyads = () => {
+    const src = source(), base = [];
+    if (S.notes !== 'dyad') for (const m of src.notes) {
+      if (m === 60) { base.push({ keys: [60], clef: 'treble' }); if (S.midC) base.push({ keys: [60], clef: 'bass' }); }
+      else base.push({ keys: [m], clef: m > 60 ? 'treble' : 'bass' });
+    }
+    if (S.notes !== 'single') {
       const maxIv = S.input === 'mic' ? 6 : 7;
-      for (const a of lvl.notes) for (let iv = 1; iv <= maxIv; iv++) {
+      for (const a of src.notes) for (let iv = 1; iv <= maxIv; iv++) {
         const b = wStep(a, iv);
         if (b === undefined) continue;
-        if (a >= 60) items.push({ keys: [a, b], clef: 'treble', iv });
-        else if (b <= 60) items.push({ keys: [a, b], clef: 'bass', iv });
+        if (a >= 60) base.push({ keys: [a, b], clef: 'treble', iv });
+        else if (b <= 60) base.push({ keys: [a, b], clef: 'bass', iv });
       }
-    };
-    if (S.notes !== 'dyad') lvl.notes.forEach(addSingle);
-    if (S.notes !== 'single') addDyads();
-    items.forEach((it) => (it.id = it.keys.join('+') + '@' + it.clef[0]));
-    return items;
+    }
+    const out = [];
+    for (const b of base) for (const hand of handsFor(b.keys, b.clef)) {
+      const pos = b.keys.join('+') + '@' + b.clef[0];
+      out.push(Object.assign({}, b, { hand, pos, id: pos + (hand ? '#' + hand : '') }));
+    }
+    return out;
   }
-  let items = buildItems();
-  const recent = [];
+  let items = [];
+  const recentPos = [];
 
   function weight(it) {
     const s = stats[it.id];
     if (!s) return 2.5;
     const slow = Math.min(3, Math.max(0, (s.ema - 1.2) / 1.0));
-    const missRate = s.miss / Math.max(1, s.n);
-    return 0.4 + slow + 3 * missRate;
+    return 0.4 + slow + 3 * (s.miss / Math.max(1, s.n));
   }
+  // Weighted random. Only the last staff position (last 2 for bigger sets) is held back,
+  // so even a 3–4 card set keeps several real choices every time.
   function pick() {
-    const pool = items.filter((it) => !recent.includes(it.id));
-    const list = pool.length ? pool : items;
-    let tot = 0; const w = list.map((it) => (tot += weight(it)));
+    const distinct = new Set(items.map((i) => i.pos)).size;
+    const hold = distinct <= 1 ? 0 : distinct <= 8 ? 1 : 2;
+    const blocked = new Set(recentPos.slice(recentPos.length - hold));
+    let list = items.filter((it) => !blocked.has(it.pos));
+    if (!list.length) list = items;
+    let tot = 0; const cum = list.map((it) => (tot += weight(it)));
     const r = Math.random() * tot;
-    const it = list[w.findIndex((x) => x >= r)] || list[0];
-    recent.push(it.id); while (recent.length > Math.min(3, items.length - 1)) recent.shift();
+    const it = list[cum.findIndex((x) => x >= r)] || list[list.length - 1];
+    recentPos.push(it.pos); if (recentPos.length > 4) recentPos.shift();
     return it;
   }
   const mastered = (it) => { const s = stats[it.id]; return s && s.n >= 3 && s.ema < 1.5 && s.miss / s.n < 0.2; };
 
+  // Comfortable finger pairs for a dyad, right hand, [lower, upper]; the left hand mirrors them.
+  const DYAD_FINGERS = {
+    1: [[1, 2], [2, 3], [3, 4], [4, 5], [1, 3]],
+    2: [[1, 3], [2, 4], [3, 5], [1, 2]],
+    3: [[1, 4], [2, 5], [1, 3]],
+    4: [[1, 5], [1, 4], [2, 5]],
+    5: [[1, 5], [1, 4], [2, 5]],
+    6: [[1, 5], [1, 4]],
+    7: [[1, 5], [1, 4]],
+  };
+  const rnd = (n) => Math.floor(Math.random() * n);
+  function fingersFor(it) {
+    if (!S.fingers || !it.hand) return null;
+    if (it.keys.length === 1) return [1 + rnd(5)];
+    const opts = DYAD_FINGERS[it.iv]; const [a, b] = opts[rnd(opts.length)];
+    return it.hand === 'R' ? [a, b] : [b, a]; // aligned with keys, low → high
+  }
+
+  // ---------- session ----------
+  const session = { n: 0, ok: 0, times: [] };
   function record(it, secs, ok) {
+    session.n++; if (ok) { session.ok++; session.times.push(secs); }
+    if (secs > 20) return; // probably stepped away: don't let it skew the map
     const s = stats[it.id] || { n: 0, miss: 0, ema: null, last: 0 };
     const t = ok ? secs : Math.max(secs, 4);
     s.ema = s.ema == null ? t : 0.65 * s.ema + 0.35 * t;
     s.n++; if (!ok) s.miss++; s.last = Date.now();
     stats[it.id] = s; saveStats();
-    session.n++; if (ok) { session.ok++; session.times.push(secs); }
   }
-  const session = { n: 0, ok: 0, times: [] };
 
   // ---------- staff ----------
+  const SW = 224, SH = 262;
   function drawStaff(it, color) {
     const el = $('staff'); el.innerHTML = '';
-    const W = 224, H = 226;
     const r = new VF.Renderer(el, VF.Renderer.Backends.SVG);
-    r.resize(W, H);
+    r.resize(SW, SH);
     const ctx = r.getContext();
-    const x = 28, w = W - x - 10;
-    const treble = new VF.Stave(x, 0, w).addClef('treble');
-    const bass = new VF.Stave(x, 100, w).addClef('bass');
+    const x = 28, w = SW - x - 10;
+    const treble = new VF.Stave(x, 18, w).addClef('treble');
+    const bass = new VF.Stave(x, 118, w).addClef('bass');
     treble.setContext(ctx).draw(); bass.setContext(ctx).draw();
     new VF.StaveConnector(treble, bass).setType('brace').setContext(ctx).draw();
     new VF.StaveConnector(treble, bass).setType('singleLeft').setContext(ctx).draw();
     new VF.StaveConnector(treble, bass).setType('singleRight').setContext(ctx).draw();
+    const svg = el.querySelector('svg');
     if (it) {
       const note = new VF.StaveNote({ clef: it.clef, keys: it.keys.map(vfKey), duration: 'w', align_center: true });
       if (color) note.setStyle({ fillStyle: color, strokeStyle: color });
       VF.Formatter.FormatAndDraw(ctx, it.clef === 'treble' ? treble : bass, [note]);
+      if (it.fingers) drawFingers(svg, note, it);
     }
-    const svg = el.querySelector('svg');
-    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.setAttribute('viewBox', `0 0 ${SW} ${SH}`);
     svg.removeAttribute('width'); svg.removeAttribute('height');
     svg.style.width = '100%'; svg.style.height = 'auto';
+  }
+  // Piano convention: RH fingering stacked above the notes, LH below; the top number belongs to the top note.
+  function drawFingers(svg, note, it) {
+    const bb = note.getBoundingBox();
+    const cx = bb.getX() + bb.getW() / 2;
+    const ys = note.getYs(), top = Math.min(...ys), bottom = Math.max(...ys);
+    const col = HAND[it.hand].color;
+    const lines = it.hand === 'R'
+      ? it.fingers.map((f, i) => ({ f, y: top - 9 - 13 * i }))                                     // low note's finger nearest
+      : it.fingers.slice().reverse().map((f, i) => ({ f, y: bottom + 19 + 13 * i }));              // high note's finger nearest
+    for (const { f, y } of lines) {
+      const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      t.setAttribute('x', cx); t.setAttribute('y', y); t.setAttribute('text-anchor', 'middle');
+      t.setAttribute('font-family', '-apple-system, Helvetica, Arial, sans-serif');
+      t.setAttribute('font-size', '14'); t.setAttribute('font-weight', '700'); t.setAttribute('fill', col);
+      t.textContent = f; svg.appendChild(t);
+    }
+  }
+  function setHand(it) {
+    const el = $('hand');
+    if (it && it.hand) { el.className = 'hand ' + it.hand; el.textContent = HAND[it.hand].long; }
+    else { el.className = 'hand'; el.textContent = ''; }
   }
 
   // ---------- keyboard ----------
@@ -160,42 +241,96 @@
   }
   function drawKbd(o = {}) { $('kbd').innerHTML = keyboardSVG(Object.assign({ landmarks: S.showLM }, o)); }
 
-  // ---------- UI state ----------
-  let cur = null, shownAt = 0, phase = 'idle'; // await | fix | done | reveal
-  let missed = false;
+  // ---------- flow ----------
+  // phase: idle (start screen) | ready (Start session) | countdown | await | fix | done | reveal
+  let cur = null, shownAt = 0, phase = 'idle', missed = false, timer = null;
+  const inSession = () => ['countdown', 'await', 'fix', 'done', 'reveal'].includes(phase);
+  const clearTimer = () => { clearTimeout(timer); clearInterval(timer); timer = null; };
 
   function setStatus(big, small, cls) {
     const b = $('big'); b.textContent = big || ' '; b.className = 'big ' + (cls || '');
     $('small').textContent = small || ' ';
   }
+  function modeLabel() {
+    const src = source();
+    const notes = S.notes === 'single' ? '' : S.notes === 'dyad' ? ' · dyads' : ' · mix';
+    const hm = handMode();
+    const hands = hm === 'off' ? '' : hm === 'staff' ? ' · hands by staff' : hm === 'either' ? ' · either hand' : ' · ' + HAND[hm].short + ' only';
+    return src.label + notes + hands + (S.fingers ? ' · fingers' : '');
+  }
   function updateChrome() {
-    const lvl = LEVELS.find((l) => l.id === S.level);
-    const m = items.filter(mastered).length;
-    $('mastery').textContent = `${m}/${items.length} fluent`;
-    $('modeTag').textContent = `${lvl.label}${S.notes === 'single' ? '' : S.notes === 'dyad' ? ' · dyads' : ' · mix'}`;
+    $('mastery').textContent = items.length ? `${items.filter(mastered).length}/${items.length} fluent` : '';
+    $('modeTag').textContent = modeLabel();
     const t = session.times.slice().sort((a, b) => a - b);
-    const med = t.length ? t[t.length >> 1].toFixed(1) + ' s median' : '';
-    $('session').textContent = session.n ? `${session.ok}/${session.n} this session${med ? ' · ' + med : ''}` : '';
-    const tap = S.input === 'tap';
+    const med = t.length ? ' · ' + t[t.length >> 1].toFixed(1) + ' s median' : '';
+    $('session').textContent = session.n ? `${session.ok}/${session.n} this session${med}` : '';
+    const tap = S.input === 'tap', live = inSession();
     $('listenRow').style.display = tap ? 'none' : 'flex';
+    $('skip').style.display = live && phase !== 'countdown' ? '' : 'none';
+    $('endSession').style.display = live ? '' : 'none';
     $('tapReveal').style.display = tap && phase === 'await' ? 'flex' : 'none';
     $('tapGrade').style.display = tap && phase === 'reveal' ? 'flex' : 'none';
+    $('tapEnd').style.display = tap && live ? 'flex' : 'none';
+  }
+
+  function showReady(msg) {
+    clearTimer();
+    phase = 'ready'; cur = null;
+    $('card').className = 'card';
+    drawStaff(null); setHand(null); drawKbd();
+    $('count').style.display = 'none';
+    $('startSession').style.display = '';
+    $('overlaySub').textContent = msg || 'Timing starts when the first note appears.';
+    $('startSession').disabled = !items.length;
+    $('overlay').classList.add('show');
+    updateChrome();
+  }
+  function startSession() {
+    if (!items.length) return;
+    session.n = 0; session.ok = 0; session.times = [];
+    recentPos.length = 0;
+    phase = 'countdown';
+    setStatus('', S.input === 'mic' ? 'Get your hands ready. The mic is on.' : 'Get your hands ready.');
+    $('startSession').style.display = 'none';
+    $('overlaySub').textContent = 'Hands on your lap or on the fallboard. Eyes on the staff.';
+    const c = $('count'); c.style.display = ''; let n = 5; c.textContent = n;
+    updateChrome();
+    timer = setInterval(() => {
+      n--;
+      if (n > 0) { c.textContent = n; return; }
+      clearTimer();
+      $('overlay').classList.remove('show');
+      next();
+    }, 1000);
+  }
+  function endSession(msg) {
+    if (!inSession()) return;
+    const t = session.times.slice().sort((a, b) => a - b);
+    const summary = session.n
+      ? [`${session.ok}/${session.n} correct`, (t.length ? `${t[t.length >> 1].toFixed(1)} s median · ` : '') + 'session ended']
+      : ['', 'Session ended'];
+    showReady(msg);
+    setStatus(summary[0], summary[1]);
   }
   function next() {
-    cur = pick(); missed = false; phase = 'await';
+    if (!items.length) return endSession();
+    cur = Object.assign({}, pick());
+    cur.fingers = fingersFor(cur);
+    missed = false; phase = 'await';
     $('card').className = 'card';
-    drawStaff(cur); drawKbd();
+    drawStaff(cur); setHand(cur); drawKbd();
     setStatus('', S.input === 'mic' ? 'Listening…' : S.input === 'midi' ? 'Play it on your keyboard' : 'Find it and play it, then check');
     shownAt = performance.now();
     updateChrome();
   }
   function answerText(it) {
-    if (it.keys.length === 1) return `${nameOf(it.keys[0])} · ${describe(it.keys[0])}`;
-    return `${it.keys.map(nameOf).join(' + ')} · a ${IV[it.iv]} up from ${describe(it.keys[0])}`;
+    const h = it.hand ? HAND[it.hand].short + (it.fingers ? ' ' + it.fingers.join('-') : '') + ' · ' : '';
+    if (it.keys.length === 1) return `${h}${nameOf(it.keys[0])} · ${describe(it.keys[0])}`;
+    return `${h}${it.keys.map(nameOf).join(' + ')} · a ${IV[it.iv]} up from ${describe(it.keys[0])}`;
   }
   const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-  // played: sorted midi array; tOnset: performance.now() of attack
+  // played: sorted midi array; tOnset: performance.now() of the attack
   function judge(played, tOnset) {
     if (!cur || (phase !== 'await' && phase !== 'fix')) return;
     if (!played.length) { if (phase === 'await') setStatus('', "Didn't catch that. Try again"); return; }
@@ -207,7 +342,7 @@
       drawStaff(cur, '#2f8f5b'); drawKbd({ target: cur.keys });
       setStatus(missed ? 'Got it' : `${secs.toFixed(1)} s`, answerText(cur), 'ok');
       updateChrome();
-      setTimeout(next, missed ? 1400 : 900);
+      timer = setTimeout(next, missed ? 1400 : 900);
     } else {
       if (phase === 'await') { record(cur, secs, false); missed = true; }
       phase = 'fix';
@@ -220,7 +355,7 @@
 
   // ---------- mic input ----------
   const SENS = { low: 9, mid: 6, high: 3.5 };
-  let ac = null, analyser = null, buf = null, noise = 0.002, refractoryUntil = 0, wakeLock = null;
+  let ac = null, analyser = null, buf = null, noise = 0.002, refractoryUntil = 0;
   async function startMic() {
     // Create the AudioContext inside the tap (before any await) so iOS lets it run.
     ac = ac || new (window.AudioContext || window.webkitAudioContext)();
@@ -254,7 +389,6 @@
       noise = noise * 0.97 + now * 0.03;
     }
   }
-  const DEBUG = /[?&]debug/.test(location.search);
   function analyzeNow(n) {
     const frame = new Float32Array(analyser.fftSize);
     analyser.getFloatTimeDomainData(frame);
@@ -264,18 +398,23 @@
   }
   function onset(t) {
     if (!cur || (phase !== 'await' && phase !== 'fix')) return;
-    const want = cur.keys.length, target = cur.keys;
+    const want = cur.keys.length, target = cur.keys, card = cur;
     setTimeout(() => {
+      if (cur !== card) return;
       const a = analyzeNow(want);
       if (same(a, target)) return judge(a, t);
-      setTimeout(() => { const b = analyzeNow(want); judge(same(b, target) ? b : (b.length ? b : a), t); }, 120);
+      setTimeout(() => {
+        if (cur !== card) return;
+        const b = analyzeNow(want);
+        judge(same(b, target) ? b : (b.length ? b : a), t);
+      }, 120);
     }, 220);
   }
-  async function keepAwake() {
-    try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch {}
-  }
+  let wakeLock = null;
+  async function keepAwake() { try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch {} }
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') { if (ac && ac.state === 'suspended') ac.resume(); if (ac) keepAwake(); }
+    if (document.visibilityState === 'hidden') endSession('Paused while the app was in the background.');
+    else { if (ac && ac.state === 'suspended') ac.resume(); if (ac) keepAwake(); }
   });
 
   // ---------- MIDI input ----------
@@ -306,40 +445,50 @@
   };
   $('gradeOk').onclick = () => { if (phase !== 'reveal') return; record(cur, (revealT - shownAt) / 1000, true); next(); };
   $('gradeMiss').onclick = () => { if (phase !== 'reveal') return; record(cur, (revealT - shownAt) / 1000, false); next(); };
-  $('skip').onclick = () => next();
+  $('skip').onclick = () => { if (['await', 'fix', 'done', 'reveal'].includes(phase)) { clearTimer(); next(); } };
+  $('startSession').onclick = startSession;
+  $('endSession').onclick = () => endSession();
+  $('endSession2').onclick = () => endSession();
 
-  // ---------- chrome: levels, sheets, settings ----------
+  // ---------- chips, sheets, settings ----------
   function renderLevels() {
-    $('levels').innerHTML = LEVELS.map((l) => `<button class="chip ${l.id === S.level ? 'on' : ''}" data-id="${l.id}">${l.label}</button>`).join('');
-    $('levels').querySelectorAll('.chip').forEach((b) => (b.onclick = () => { S.level = b.dataset.id; saveS(); rebuild(); }));
+    const chip = (id, label, cls = '') => `<button class="chip ${cls} ${id === S.level ? 'on' : ''}" data-id="${id}">${esc(label)}</button>`;
+    $('levels').innerHTML =
+      PRESETS.map((l) => chip(l.id, l.label)).join('') +
+      sets.map((st) => chip('set:' + st.id, st.name, 'mine')).join('') +
+      '<button class="chip add" id="chipSets">＋ Sets</button>';
+    $('levels').querySelectorAll('.chip[data-id]').forEach((b) => (b.onclick = () => { S.level = b.dataset.id; saveS(); settingsChanged(); }));
+    $('chipSets').onclick = () => { renderSets(); openSheet('sets'); };
+    const on = $('levels').querySelector('.chip.on'); if (on) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }
-  function rebuild() {
-    items = buildItems(); recent.length = 0; renderLevels(); repaintControls();
-    if (phase !== 'idle') next(); else updateChrome();
-  }
-  function repaintControls() {
-    document.querySelectorAll('.seg').forEach((el) => {
-      const key = { segInput: 'input', segNotes: 'notes', segSens: 'sens' }[el.id];
-      el.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === S[key]));
-    });
-    $('tLandmarks').classList.toggle('on', !!S.showLM); $('tMidC').classList.toggle('on', !!S.midC);
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  // Any change to what's being drilled ends the session, so the next one starts clean with a count-in.
+  function settingsChanged() {
+    items = buildItems(); recentPos.length = 0;
+    renderLevels(); repaintControls();
+    if (phase === 'idle') return updateChrome();
+    const empty = !items.length
+      ? `No cards fit this combination. ${handMode() === 'R' || handMode() === 'L' ? 'This set is out of reach for that hand. ' : ''}Try another set or hand mode.`
+      : null;
+    if (inSession()) { endSession(empty || 'Settings changed. Start a new session when you’re ready.'); }
+    else showReady(empty);
   }
 
-  function seg(id, key, after) {
-    const el = $(id);
-    const paint = () => el.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === S[key]));
-    el.querySelectorAll('button').forEach((b) => (b.onclick = async () => {
-      const prev = S[key]; S[key] = b.dataset.v; saveS(); paint();
-      if (after) { try { await after(prev); } catch (e) { S[key] = prev; saveS(); paint(); alert(e.message || e); } }
+  const segKeys = { segInput: 'input', segNotes: 'notes', segSens: 'sens', segHands: 'hands', segWeakN: 'weakN' };
+  function repaintControls() {
+    for (const [id, key] of Object.entries(segKeys)) $(id).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(S[key])));
+    $('tLandmarks').classList.toggle('on', !!S.showLM); $('tMidC').classList.toggle('on', !!S.midC); $('tFingers').classList.toggle('on', !!S.fingers);
+  }
+  function seg(id, after) {
+    const key = segKeys[id];
+    $(id).querySelectorAll('button').forEach((b) => (b.onclick = async () => {
+      const prev = S[key]; S[key] = b.dataset.v; saveS(); repaintControls();
+      if (after) { try { await after(prev); } catch (e) { S[key] = prev; saveS(); repaintControls(); alert(e.message || e); } }
     }));
-    paint();
   }
-  function toggle(id, key, after) {
-    const el = $(id);
-    const paint = () => el.classList.toggle('on', !!S[key]);
-    el.onclick = () => { S[key] = !S[key]; saveS(); paint(); after && after(); };
-    paint();
-  }
+  function toggle(id, key, after) { $(id).onclick = () => { S[key] = !S[key]; saveS(); repaintControls(); after && after(); }; }
+
   const inputNotes = {
     mic: 'Uses the phone microphone. Put the phone on the music stand. Single notes are reliable across the whole C2–C6 range. Dyads are reliable too, though less so in the lowest octave.',
     midi: 'Exact detection over USB or Bluetooth MIDI. Works in Chrome on Android and on desktop. Safari on iPhone and iPad has no MIDI support.',
@@ -347,57 +496,138 @@
   };
   async function switchInput() {
     $('inputNote').textContent = inputNotes[S.input];
-    if (phase === 'idle') return;
-    if (S.input === 'mic' && !analyser) await startMic();
-    if (S.input === 'midi') await startMidi();
-    rebuild();
+    if (phase !== 'idle') {
+      if (S.input === 'mic' && !analyser) await startMic();
+      if (S.input === 'midi') await startMidi();
+    }
+    settingsChanged();
   }
-  seg('segInput', 'input', switchInput);
+  seg('segInput', switchInput);
+  seg('segNotes', settingsChanged);
+  seg('segHands', settingsChanged);
+  seg('segSens');
+  seg('segWeakN');
+  toggle('tLandmarks', 'showLM', () => { if (phase === 'await' || phase === 'ready') drawKbd(); });
+  toggle('tMidC', 'midC', settingsChanged);
+  toggle('tFingers', 'fingers', settingsChanged);
   $('inputNote').textContent = inputNotes[S.input];
-  seg('segNotes', 'notes', rebuild);
-  seg('segSens', 'sens');
-  toggle('tLandmarks', 'showLM', () => phase === 'await' && drawKbd());
-  toggle('tMidC', 'midC', rebuild);
 
-  function openSheet(id) { $('scrim').style.display = 'block'; $(id).classList.add('open'); }
+  function openSheet(id) { closeSheets(); $('scrim').style.display = 'block'; $(id).classList.add('open'); }
   function closeSheets() { $('scrim').style.display = 'none'; document.querySelectorAll('.sheet').forEach((s) => s.classList.remove('open')); }
   $('scrim').onclick = closeSheets;
   document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = closeSheets));
   $('openSettings').onclick = () => openSheet('settings');
   $('openStats').onclick = () => { renderStats(); openSheet('stats'); };
 
-  function renderStats() {
-    const per = {}; // single-note stats merged across clefs
+  // ---------- full map (every white key, single notes, all clefs and hands) ----------
+  function masterMap() {
+    const per = {};
     for (const [id, s] of Object.entries(stats)) {
-      const m = id.split('@')[0]; if (m.includes('+')) continue;
-      const p = per[m] || (per[m] = { n: 0, miss: 0, emaSum: 0 });
+      const k = id.split('@')[0]; if (k.includes('+') || !s.n || s.ema == null) continue;
+      const p = per[k] || (per[k] = { n: 0, miss: 0, emaSum: 0 });
       p.n += s.n; p.miss += s.miss; p.emaSum += s.ema * s.n;
     }
-    const heat = {};
-    for (const [m, p] of Object.entries(per)) {
-      const ema = p.emaSum / p.n, mr = p.miss / p.n;
-      heat[m] = mr > 0.25 ? '#d9705f' : ema < 1.5 ? '#6cc092' : ema < 3 ? '#e3b45a' : '#d98a4f';
-    }
+    for (const p of Object.values(per)) { p.ema = p.emaSum / p.n; p.missRate = p.miss / p.n; }
+    return per;
+  }
+  function renderStats() {
+    const per = masterMap(), heat = {};
+    for (const [m, p] of Object.entries(per)) heat[m] = p.missRate > 0.25 ? '#d9705f' : p.ema < 1.5 ? '#6cc092' : p.ema < 3 ? '#e3b45a' : '#d98a4f';
     $('heat').innerHTML = keyboardSVG({ heat, landmarks: true });
-    const rows = Object.entries(stats).filter(([, s]) => s.n > 0)
+    const rows = Object.entries(stats).filter(([, s]) => s.n > 0 && s.ema != null)
       .map(([id, s]) => ({ id, s, score: s.ema + 3 * (s.miss / s.n) }))
       .sort((a, b) => b.score - a.score).slice(0, 8);
     $('slowlist').innerHTML = rows.length
       ? '<span class="h">Card</span><span class="h">avg</span><span class="h">misses</span>' +
         rows.map(({ id, s }) => {
-          const [k, c] = id.split('@');
-          return `<span>${k.split('+').map(Number).map(nameOf).join(' + ')} <span style="color:var(--dim)">${c === 't' ? 'treble' : 'bass'}</span></span><span>${s.ema.toFixed(1)} s</span><span>${s.miss}/${s.n}</span>`;
+          const [pos, hand] = id.split('#'); const [k, c] = pos.split('@');
+          const extra = (c === 't' ? 'treble' : 'bass') + (hand ? ' · ' + HAND[hand].short : '');
+          return `<span>${k.split('+').map(Number).map(nameOf).join(' + ')} <span style="color:var(--dim)">${extra}</span></span><span>${s.ema.toFixed(1)} s</span><span>${s.miss}/${s.n}</span>`;
         }).join('')
       : '<span style="color:var(--dim)">Nothing yet. Play a few cards.</span>';
   }
+  $('resetStats').onclick = () => { if (confirm('Reset all progress?')) { stats = {}; saveStats(); renderStats(); updateChrome(); } };
+
+  // ---------- training sets ----------
+  const fmtNotes = (ns) => ns.slice().sort((a, b) => a - b).map(nameOf).join(' ');
+  function renderSets() {
+    $('setlist').innerHTML = sets.length
+      ? sets.map((st) => `<div class="setrow"><div class="nm">${esc(st.name)}<small>${st.notes.length} notes${st.auto && st.made ? ' · built ' + new Date(st.made).toLocaleDateString() : ''}${st.weak ? ' · weak: ' + fmtNotes(st.weak) : ''}</small></div>
+          <button class="linkbtn" data-use="${st.id}">Use</button><button class="linkbtn" data-edit="${st.id}">Edit</button><button class="linkbtn del" data-del="${st.id}">Delete</button></div>`).join('')
+      : '<p class="note" style="margin:0">No sets yet. Build your own, or let the app build one from your weak spots.</p>';
+    $('setlist').querySelectorAll('[data-use]').forEach((b) => (b.onclick = () => { S.level = 'set:' + b.dataset.use; saveS(); closeSheets(); settingsChanged(); }));
+    $('setlist').querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => openBuilder(sets.find((s) => s.id === b.dataset.edit))));
+    $('setlist').querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => {
+      const st = sets.find((s) => s.id === b.dataset.del);
+      if (!confirm(`Delete "${st.name}"? Your progress on its notes is kept.`)) return;
+      sets = sets.filter((s) => s !== st); saveSets();
+      if (S.level === 'set:' + st.id) { S.level = 'anchors'; saveS(); }
+      renderSets(); settingsChanged();
+    }));
+  }
+
+  let editing = null, picked = new Set();
+  function openBuilder(st) {
+    editing = st || null;
+    picked = new Set(st ? st.notes : []);
+    $('builderTitle').textContent = st ? 'Edit set' : 'New set';
+    $('setName').value = st ? st.name : '';
+    renderGrid(); openSheet('builder');
+  }
+  function renderGrid() {
+    let h = '';
+    for (let oct = 2; oct <= 6; oct++) for (const L of ['C', 'D', 'E', 'F', 'G', 'A', 'B']) {
+      const m = WHITES.find((x) => nameOf(x) === L + oct);
+      h += m === undefined ? '<span></span>'
+        : `<button data-m="${m}" class="${LANDMARKS[m] ? 'lm' : ''} ${picked.has(m) ? 'on' : ''}">${L}${oct}</button>`;
+    }
+    $('noteGrid').innerHTML = h;
+    $('noteGrid').querySelectorAll('button').forEach((b) => (b.onclick = () => {
+      const m = +b.dataset.m; picked.has(m) ? picked.delete(m) : picked.add(m); renderGrid();
+    }));
+    $('pickCount').textContent = `· ${picked.size} picked`;
+  }
+  $('newSet').onclick = () => openBuilder(null);
+  $('addLM').onclick = () => { LM.forEach((m) => picked.add(m)); renderGrid(); };
+  $('clearPick').onclick = () => { picked.clear(); renderGrid(); };
+  $('cancelSet').onclick = () => { renderSets(); openSheet('sets'); };
+  $('saveSet').onclick = () => {
+    if (picked.size < 2) return alert('Pick at least 2 notes.');
+    const name = $('setName').value.trim() || `My set ${sets.filter((s) => !s.auto).length + 1}`;
+    const notes = [...picked].sort((a, b) => a - b);
+    if (editing) { editing.name = name; editing.notes = notes; }
+    else { editing = { id: 's' + Date.now().toString(36), name, notes }; sets.push(editing); }
+    saveSets();
+    S.level = 'set:' + editing.id; saveS();
+    closeSheets(); settingsChanged();
+  };
+
+  // Weakest notes on the full map, each with its nearest landmark(s) as a reference point.
+  $('buildWeak').onclick = () => {
+    const N = +S.weakN, per = masterMap();
+    const measured = WHITES.filter((m) => per[m]);
+    const score = (m) => per[m].ema + 3 * per[m].missRate;
+    const weak = measured.sort((a, b) => score(b) - score(a)).slice(0, N);
+    const unmeasured = WHITES.filter((m) => !per[m]).sort(() => Math.random() - 0.5);
+    let filled = 0;
+    while (weak.length < N && unmeasured.length) { weak.push(unmeasured.pop()); filled++; }
+    const notes = new Set(weak);
+    weak.forEach((m) => nearestLandmarks(m).forEach((l) => notes.add(l)));
+    const st = { id: 'weak', name: 'Weak spots', auto: true, made: Date.now(), weak: weak.slice().sort((a, b) => a - b), notes: [...notes].sort((a, b) => a - b) };
+    sets = sets.filter((s) => s.id !== 'weak'); sets.unshift(st); saveSets();
+    S.level = 'set:weak'; saveS();
+    $('weakNote').textContent = `Built from ${measured.length} measured notes` +
+      (filled ? `. ${filled} of the weak picks are notes you haven't played yet, because there wasn't enough data. A session on "Everything" fills in the map.` : '.');
+    renderSets(); settingsChanged();
+  };
+
   // ---------- export / import ----------
   async function exportProgress() {
-    const data = { app: 'landmarks', version: 1, exported: new Date().toISOString(), settings: S, stats };
+    const data = { app: 'landmarks', version: 2, exported: new Date().toISOString(), settings: S, stats, sets };
     const d = new Date(), pad = (n) => String(n).padStart(2, '0');
     const name = `landmarks-progress-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
     const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
     const file = new File([blob], name, { type: 'application/json' });
-    // iPhone: the share sheet is the reliable way to save a file (Files, iCloud Drive, AirDrop, …)
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file], title: 'Landmarks progress' }); return; }
       catch (e) { if (e && e.name === 'AbortError') return; }
@@ -415,18 +645,17 @@
     const when = data.exported ? new Date(data.exported).toLocaleString() : 'unknown date';
     if (!confirm(`Replace progress on this device (${have} cards) with the file from ${when} (${got} cards)?`)) return;
     stats = data.stats; saveStats();
+    if (Array.isArray(data.sets)) { sets = data.sets; saveSets(); }
     if (data.settings && typeof data.settings === 'object') {
-      for (const k of ['notes', 'level', 'showLM', 'midC', 'sens']) if (k in data.settings) S[k] = data.settings[k];
+      for (const k of ['notes', 'level', 'showLM', 'midC', 'sens', 'hands', 'fingers', 'weakN']) if (k in data.settings) S[k] = data.settings[k];
       saveS();
     }
-    renderStats(); rebuild();
-    $('dataNote').textContent = `Imported ${got} cards.`;
+    renderStats(); settingsChanged();
+    $('dataNote').textContent = `Imported ${got} cards${Array.isArray(data.sets) ? ' and ' + data.sets.length + ' sets' : ''}.`;
   }
   $('exportBtn').onclick = exportProgress;
   $('importBtn').onclick = () => $('importFile').click();
   $('importFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importProgress(f); };
-
-  $('resetStats').onclick = () => { if (confirm('Reset all progress?')) { stats = {}; saveStats(); renderStats(); updateChrome(); } };
 
   // ---------- start ----------
   async function begin(mode) {
@@ -442,15 +671,26 @@
       return;
     }
     $('start').style.display = 'none';
-    seg('segInput', 'input', switchInput); $('inputNote').textContent = inputNotes[S.input];
-    phase = 'await';
-    rebuild();
+    $('inputNote').textContent = inputNotes[S.input];
+    phase = 'ready';
+    settingsChanged();
   }
   $('startMic').onclick = () => begin('mic');
   $('startMidi').onclick = () => begin('midi');
   $('startTap').onclick = () => begin('tap');
 
-  renderLevels(); drawStaff(null); drawKbd();
-  if (DEBUG) window.__lm = { force: (keys, clef, iv) => { cur = { keys, clef, iv, id: keys.join('+') + '@' + clef[0] }; phase = 'await'; drawStaff(cur); drawKbd(); shownAt = performance.now(); } };
+  items = buildItems();
+  renderLevels(); repaintControls(); drawStaff(null); drawKbd(); updateChrome();
+  if (DEBUG) window.__lm = {
+    force: (keys, clef, iv, hand, fingers) => {
+      cur = { keys, clef, iv, hand: hand || null, fingers: fingers || null, pos: keys.join('+') + '@' + clef[0] };
+      cur.id = cur.pos + (hand ? '#' + hand : '');
+      clearTimer(); $('overlay').classList.remove('show');
+      phase = 'await'; $('card').className = 'card'; drawStaff(cur); setHand(cur); drawKbd(); shownAt = performance.now(); updateChrome();
+    },
+    sample: (n) => Array.from({ length: n }, () => pick().id),
+    items: () => items.map((i) => i.id),
+    stats: (s) => { stats = s; saveStats(); },
+  };
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

@@ -16,6 +16,7 @@
   :root {
     --bg: #1a1916; --bg2: #24221e; --line: #36332d; --ink: #ece6da; --dim: #9b9488;
     --paper: #f5f0e4; --paper-ink: #1d1b18; --accent: #e3a83b; --ok: #4fb07a; --bad: #e0614f;
+    --rh: #c2571f; --lh: #2a6f9b;
     --r: 14px;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   }
@@ -37,17 +38,28 @@
   .levels::-webkit-scrollbar { display: none; }
   .chip { flex: none; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); font-size: 13px; white-space: nowrap; }
   .chip.on { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+  .chip.add { border-style: dashed; color: var(--accent); border-color: #6b5527; }
+  .chip.mine { border-color: #5b4a28; }
 
   main { flex: 1 0 auto; display: flex; flex-direction: column; gap: 8px; padding: 2px 14px 10px; max-width: 560px; width: 100%; margin: 0 auto; }
   .card { background: var(--paper); border-radius: var(--r); position: relative; overflow: hidden;
     box-shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 10px 30px rgba(0,0,0,.35); transition: box-shadow .2s; }
   .card.ok { box-shadow: 0 0 0 3px var(--ok), 0 10px 30px rgba(0,0,0,.35); }
   .card.bad { box-shadow: 0 0 0 3px var(--bad), 0 10px 30px rgba(0,0,0,.35); }
-  #staff { padding: 16px 6px 2px; }
-  #staff svg { display: block; margin: 0 auto; aspect-ratio: 224 / 226; width: auto !important;
-    height: clamp(190px, calc(100dvh - 350px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 340px) !important; max-width: 100%; }
-  .mastery { position: absolute; top: 8px; right: 12px; font-size: 12px; color: #8a8273; font-variant-numeric: tabular-nums; }
-  .modeTag { position: absolute; top: 8px; left: 12px; font-size: 12px; color: #8a8273; }
+  #staff { padding: 8px 6px 22px; }
+  #staff svg { display: block; margin: 0 auto; aspect-ratio: 224 / 262; width: auto !important;
+    height: clamp(200px, calc(100dvh - 380px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 360px) !important; max-width: 100%; }
+  .mastery { position: absolute; bottom: 7px; right: 12px; font-size: 12px; color: #8a8273; font-variant-numeric: tabular-nums; }
+  .modeTag { position: absolute; bottom: 7px; left: 12px; font-size: 12px; color: #8a8273; max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hand { position: absolute; top: 10px; left: 12px; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 700;
+    letter-spacing: .02em; color: #fff; display: none; }
+  .hand.R { background: var(--rh); display: block; } .hand.L { background: var(--lh); display: block; }
+  .overlay { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    background: rgba(245,240,228,.86); color: var(--paper-ink); text-align: center; padding: 20px; }
+  .overlay.show { display: flex; }
+  .overlay .count { font-size: 84px; font-weight: 750; line-height: 1; font-variant-numeric: tabular-nums; }
+  .overlay .sub { font-size: 14px; color: #6f685c; max-width: 280px; line-height: 1.4; }
+  .overlay .btn { min-width: 200px; }
 
   .status { min-height: 44px; text-align: center; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
   .status .big { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
@@ -93,6 +105,18 @@
   .danger { color: var(--bad); font-size: 14px; padding: 10px 0; }
   .datarow { display: flex; gap: 10px; }
   .datarow .btn { flex: 1; font-size: 14px; }
+  .setlist { display: flex; flex-direction: column; gap: 2px; }
+  .setrow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .setrow .nm { flex: 1; font-size: 15px; } .setrow .nm small { display: block; color: var(--dim); font-size: 12px; margin-top: 2px; }
+  .linkbtn { color: var(--accent); font-size: 14px; padding: 6px 4px; } .linkbtn.del { color: var(--bad); }
+  .wide { width: 100%; margin-top: 10px; }
+  .namein { width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+  .grid button { padding: 10px 0; border-radius: 8px; background: var(--bg); color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; border: 1px solid transparent; }
+  .grid button.lm { border-color: #5b4a28; }
+  .grid button.on { background: var(--ink); color: var(--bg); font-weight: 650; }
+  .grid button.lm.on { background: var(--accent); border-color: var(--accent); color: #1a1916; }
+  .minirow { display: flex; gap: 8px; margin-top: 10px; } .minirow .btn { flex: 1; font-size: 14px; padding: 9px 8px; }
 
   /* start overlay */
   #start { position: fixed; inset: 0; background: var(--bg); z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 28px; text-align: center; }
@@ -128,9 +152,15 @@
 
 <main>
   <div class="card" id="card">
+    <div class="hand" id="hand"></div>
+    <div id="staff"></div>
     <div class="modeTag" id="modeTag"></div>
     <div class="mastery" id="mastery"></div>
-    <div id="staff"></div>
+    <div class="overlay" id="overlay">
+      <div class="count" id="count" style="display:none"></div>
+      <div class="sub" id="overlaySub">Timing starts when the first note appears.</div>
+      <button class="btn primary" id="startSession">Start session</button>
+    </div>
   </div>
 
   <div class="status">
@@ -146,9 +176,11 @@
   <div class="controls" id="listenRow">
     <div class="meter"><i id="meter"></i></div>
     <button class="btn" id="skip">Skip</button>
+    <button class="btn" id="endSession">End</button>
   </div>
   <div class="tapRow" id="tapReveal"><button class="btn primary" id="reveal">Show answer</button></div>
   <div class="tapRow" id="tapGrade"><button class="btn badb" id="gradeMiss">Missed</button><button class="btn okb" id="gradeOk">Got it</button></div>
+  <div class="tapRow" id="tapEnd" style="justify-content:center"><button class="linkbtn" id="endSession2">End session</button></div>
 
   <div class="session" id="session"></div>
 </main>
@@ -167,7 +199,13 @@
   <div class="seg" id="segNotes">
     <button data-v="single">Single</button><button data-v="dyad">Dyads</button><button data-v="mix">Mix</button>
   </div>
-  <p class="note">Each dyad's bottom note comes from the current level, and the top note is a 2nd through a 7th above it. Over the mic, octaves are left out because they can't be told apart reliably. In MIDI mode, octaves are included.</p>
+  <p class="note">Each dyad's bottom note comes from the current set, and the top note is a 2nd through a 7th above it. Over the mic, octaves are left out because they can't be told apart reliably. In MIDI mode, octaves are included.</p>
+  <h3>Hands</h3>
+  <div class="seg" id="segHands">
+    <button data-v="off">Off</button><button data-v="staff">By staff</button><button data-v="either">Either</button><button data-v="R">RH</button><button data-v="L">LH</button>
+  </div>
+  <div class="row"><span>Show fingerings</span><button class="toggle" id="tFingers"></button></div>
+  <p class="note"><b>By staff</b> gives the right hand to treble notes and the left hand to bass notes. <b>Either</b> gives notes from Bass F (F3) to Treble G (G4) to whichever hand comes up, and keeps notes outside that span with their usual hand. <b>RH</b> and <b>LH</b> drill one hand and only use notes that hand can reach. Fingerings go above the note for RH and below it for LH. If Hands is off, turning fingerings on assigns hands by staff. The app can't hear which hand or finger you used, so those are on the honor system. It still checks the notes.</p>
   <h3>Display</h3>
   <div class="row"><span>Mark landmark keys on the keyboard</span><button class="toggle" id="tLandmarks"></button></div>
   <div class="row"><span>Middle C on both staves</span><button class="toggle" id="tMidC"></button></div>
@@ -193,6 +231,35 @@
   <input type="file" id="importFile" accept=".json,application/json" hidden>
   <p class="note" id="dataNote">Your progress is stored only in this browser. Export saves it as a small file (to Files, iCloud Drive, AirDrop, and so on). Import loads a saved file here or on another device.</p>
   <button class="danger" id="resetStats">Reset all progress</button>
+</section>
+
+<section class="sheet" id="sets">
+  <div class="grab"></div>
+  <div class="sheethead"><h2>Training sets</h2><button class="done" data-close>Done</button></div>
+  <h3>Your sets</h3>
+  <div class="setlist" id="setlist"></div>
+  <button class="btn wide" id="newSet">＋ New set</button>
+  <h3>Weak spots</h3>
+  <p class="note" style="margin-top:0">This builds a set from the slowest and most-missed notes on your full map (every white key, C2–C6). Each weak note's nearest landmark is added too, so you train it against a reference point you already know.</p>
+  <div class="row"><span>Weak notes</span>
+    <div class="seg" id="segWeakN" style="width:190px"><button data-v="4">4</button><button data-v="6">6</button><button data-v="10">10</button></div>
+  </div>
+  <button class="btn primary wide" id="buildWeak">Build weak-spot set</button>
+  <p class="note" id="weakNote"></p>
+</section>
+
+<section class="sheet" id="builder">
+  <div class="grab"></div>
+  <div class="sheethead"><h2 id="builderTitle">New set</h2><button class="done" id="saveSet">Save</button></div>
+  <input class="namein" id="setName" placeholder="Set name" maxlength="32">
+  <h3>Notes <span id="pickCount" style="text-transform:none;letter-spacing:0"></span></h3>
+  <div class="grid" id="noteGrid"></div>
+  <div class="minirow">
+    <button class="btn" id="addLM">＋ Landmarks</button>
+    <button class="btn" id="clearPick">Clear</button>
+    <button class="btn" id="cancelSet">Cancel</button>
+  </div>
+  <p class="note">Gold outlines mark the landmarks. Dyads in this set use these notes as the bottom note.</p>
 </section>
 
 <script src="vexflow-bravura.js"></script>

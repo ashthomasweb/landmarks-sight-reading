@@ -24,22 +24,37 @@ The microphone only works over HTTPS, and GitHub Pages provides HTTPS automatica
 
 ## Your progress
 
-Progress is saved in the browser's `localStorage` on each device. Nothing is sent anywhere. To back it up or move it to another device, open **Progress → Export progress**. On iPhone, this opens the share sheet so you can save to Files, iCloud Drive, or AirDrop. On the other device, use **Import…** to load the file.
+Progress is saved in the browser's `localStorage` on each device. Nothing is sent anywhere. To back it up or move it to another device (your custom sets included), open **Progress → Export progress**. On iPhone, this opens the share sheet so you can save to Files, iCloud Drive, or AirDrop. On the other device, use **Import…** to load the file.
 
-## Levels
+## Sessions
 
-| Level | Notes |
-|---|---|
-| Anchors | Bass F (F3), Middle C, Treble G (G4) |
-| + the Cs | adds C3 and C5 |
-| Outer guides | adds Low C (C2), Bass G (G2), Top F (F5), High C (C6) |
-| Landmark ±1 | every landmark plus the white keys a step either side |
-| Landmark ±2 | adds the keys a third away |
-| Everything | every white key from C2 to C6 |
+Tap **Start session** to get a 5-second count-in. The clock starts when the first note appears, so the first card's time is as fair as the rest.
 
-The **Notes** setting switches between single notes, dyads, and a mix of both. A dyad's bottom note comes from the current level, and its top note is a 2nd through a 7th above it.
+A session ends when you tap **End**, change what you're drilling (the set, notes mode, or hands), or switch away from the app. After that, you start a new session with another count-in, so time spent away never counts against a card. Any single response longer than 20 seconds is left out of your stats.
 
-Cards you're slow on or miss come back more often. A card counts as **fluent** once you've answered it at least 3 times, with an average under 1.5 s and fewer than 20% misses. The Progress screen colors the keyboard by speed.
+## Sets
+
+The built-in sets run from **Anchors** (Bass F, Middle C, Treble G) through **+ the Cs**, **Outer guides** (adds C2, G2, F5, C6), **Landmark ±1**, and **Landmark ±2**, up to **Everything** (every white key from C2 to C6).
+
+To make your own, tap **＋ Sets → New set**, name it, and tap the notes you want. Gold outlines mark the landmarks.
+
+**Weak spots** ranks every white key on your full map by average time plus misses. It takes the 4, 6, or 10 weakest, then adds each one's nearest landmark so you're always practicing against a reference point you know. Rebuild it whenever you like and it refreshes from your latest stats.
+
+The **Notes** setting switches between single notes, dyads, and a mix. A dyad's bottom note comes from the set, and its top note is a 2nd through a 7th above it.
+
+## Hands and fingerings
+
+Choose a hands mode in **Settings → Hands**:
+
+- **By staff:** treble notes are right hand, bass notes are left hand.
+- **Either:** notes from Bass F (F3) to Treble G (G4) are given to either hand at random. Notes outside that span keep their usual hand.
+- **RH only** / **LH only:** drills one hand, using only the notes it can reach.
+
+Each card shows a colored badge for the hand. With **Show fingerings** on, the card also asks for a specific finger, as in "RH, 4, on F3." Finger numbers go above the note for RH and below it for LH, with the top number for the top note. For dyads, finger pairs fit the interval (a 3rd might be 1-3, 2-4, or 3-5).
+
+The mic can't tell which hand or finger you used, so that part is on the honor system. It still checks the notes. Stats are tracked separately for each hand, so a left-hand G4 is its own card. The Progress keyboard combines both hands into one map.
+
+Cards you're slow on or miss come up more often. The order is random, and the same staff position never appears twice in a row. A card counts as **fluent** once you've answered it at least 3 times, with an average under 1.5 s and fewer than 20% misses.
 
 ## How the mic detection works
 
