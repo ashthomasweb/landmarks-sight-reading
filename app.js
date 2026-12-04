@@ -313,7 +313,17 @@
     $('levels').innerHTML = LEVELS.map((l) => `<button class="chip ${l.id === S.level ? 'on' : ''}" data-id="${l.id}">${l.label}</button>`).join('');
     $('levels').querySelectorAll('.chip').forEach((b) => (b.onclick = () => { S.level = b.dataset.id; saveS(); rebuild(); }));
   }
-  function rebuild() { items = buildItems(); recent.length = 0; renderLevels(); if (phase !== 'idle') next(); }
+  function rebuild() {
+    items = buildItems(); recent.length = 0; renderLevels(); repaintControls();
+    if (phase !== 'idle') next(); else updateChrome();
+  }
+  function repaintControls() {
+    document.querySelectorAll('.seg').forEach((el) => {
+      const key = { segInput: 'input', segNotes: 'notes', segSens: 'sens' }[el.id];
+      el.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === S[key]));
+    });
+    $('tLandmarks').classList.toggle('on', !!S.showLM); $('tMidC').classList.toggle('on', !!S.midC);
+  }
 
   function seg(id, key, after) {
     const el = $(id);
@@ -380,6 +390,42 @@
         }).join('')
       : '<span style="color:var(--dim)">Nothing yet. Play a few cards.</span>';
   }
+  // ---------- export / import ----------
+  async function exportProgress() {
+    const data = { app: 'landmarks', version: 1, exported: new Date().toISOString(), settings: S, stats };
+    const d = new Date(), pad = (n) => String(n).padStart(2, '0');
+    const name = `landmarks-progress-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
+    const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+    const file = new File([blob], name, { type: 'application/json' });
+    // iPhone: the share sheet is the reliable way to save a file (Files, iCloud Drive, AirDrop, …)
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Landmarks progress' }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  async function importProgress(file) {
+    let data;
+    try { data = JSON.parse(await file.text()); } catch { return alert("That file isn't valid JSON."); }
+    if (!data || data.app !== 'landmarks' || typeof data.stats !== 'object') return alert("That doesn't look like a Landmarks progress file.");
+    const have = Object.keys(stats).length, got = Object.keys(data.stats).length;
+    const when = data.exported ? new Date(data.exported).toLocaleString() : 'unknown date';
+    if (!confirm(`Replace progress on this device (${have} cards) with the file from ${when} (${got} cards)?`)) return;
+    stats = data.stats; saveStats();
+    if (data.settings && typeof data.settings === 'object') {
+      for (const k of ['notes', 'level', 'showLM', 'midC', 'sens']) if (k in data.settings) S[k] = data.settings[k];
+      saveS();
+    }
+    renderStats(); rebuild();
+    $('dataNote').textContent = `Imported ${got} cards.`;
+  }
+  $('exportBtn').onclick = exportProgress;
+  $('importBtn').onclick = () => $('importFile').click();
+  $('importFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importProgress(f); };
+
   $('resetStats').onclick = () => { if (confirm('Reset all progress?')) { stats = {}; saveStats(); renderStats(); updateChrome(); } };
 
   // ---------- start ----------

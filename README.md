@@ -22,6 +22,10 @@ The microphone only works over HTTPS, and GitHub Pages provides HTTPS automatica
 - **MIDI:** detection is exact, octaves included. It works in Chrome on Android and on desktop, but not in Safari on iPhone or iPad.
 - **Self-check:** no audio at all. You tap to reveal the answer and grade yourself.
 
+## Your progress
+
+Progress is saved in the browser's `localStorage` on each device. Nothing is sent anywhere. To back it up or move it to another device, open **Progress → Export progress**. On iPhone, this opens the share sheet so you can save to Files, iCloud Drive, or AirDrop. On the other device, use **Import…** to load the file.
+
 ## Levels
 
 | Level | Notes |
