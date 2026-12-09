@@ -19,6 +19,7 @@ The microphone only works over HTTPS, and GitHub Pages provides HTTPS automatica
 ## Inputs
 
 - **Microphone:** put the phone on the music stand. Play without the sustain pedal, and lift each key before the next card.
+  iOS turns off a web app's mic when the app goes to the background or the phone locks. **Start session** reconnects it automatically. If the mic goes silent during a session, a **Reconnect mic** button appears.
 - **MIDI:** detection is exact, octaves included. It works in Chrome on Android and on desktop, but not in Safari on iPhone or iPad.
 - **Self-check:** no audio at all. You tap to reveal the answer and grade yourself.
 

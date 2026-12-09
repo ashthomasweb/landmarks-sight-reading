@@ -176,6 +176,11 @@
 
   // ---------- staff ----------
   const SW = 224, SH = 262;
+  // Crop the drawing to what this mode needs: fingerings need room above and below, a hand badge needs a little at the top.
+  function staffBox() {
+    if (S.fingers) return [0, SH];
+    return handMode() !== 'off' ? [12, 236] : [24, 236];
+  }
   function drawStaff(it, color) {
     const el = $('staff'); el.innerHTML = '';
     const r = new VF.Renderer(el, VF.Renderer.Backends.SVG);
@@ -195,9 +200,11 @@
       VF.Formatter.FormatAndDraw(ctx, it.clef === 'treble' ? treble : bass, [note]);
       if (it.fingers) drawFingers(svg, note, it);
     }
-    svg.setAttribute('viewBox', `0 0 ${SW} ${SH}`);
+    const [y0, y1] = staffBox();
+    svg.setAttribute('viewBox', `0 ${y0} ${SW} ${y1 - y0}`);
     svg.removeAttribute('width'); svg.removeAttribute('height');
-    svg.style.width = '100%'; svg.style.height = 'auto';
+    svg.style.aspectRatio = `${SW} / ${y1 - y0}`;
+    svg.style.setProperty('--ar', ((y1 - y0) / SW).toFixed(4));
   }
   // Piano convention: RH fingering stacked above the notes, LH below; the top number belongs to the top note.
   function drawFingers(svg, note, it) {
@@ -260,10 +267,9 @@
   }
   function updateChrome() {
     $('mastery').textContent = items.length ? `${items.filter(mastered).length}/${items.length} fluent` : '';
-    $('modeTag').textContent = modeLabel();
     const t = session.times.slice().sort((a, b) => a - b);
     const med = t.length ? ' · ' + t[t.length >> 1].toFixed(1) + ' s median' : '';
-    $('session').textContent = session.n ? `${session.ok}/${session.n} this session${med}` : '';
+    $('session').textContent = modeLabel() + (session.n ? ` · ${session.ok}/${session.n} this session${med}` : '');
     const tap = S.input === 'tap', live = inSession();
     $('listenRow').style.display = tap ? 'none' : 'flex';
     $('skip').style.display = live && phase !== 'countdown' ? '' : 'none';
@@ -285,8 +291,17 @@
     $('overlay').classList.add('show');
     updateChrome();
   }
-  function startSession() {
+  async function startSession() {
     if (!items.length) return;
+    if (S.input === 'mic' && !micHealthy()) {
+      $('overlaySub').textContent = 'Connecting the mic…';
+      try { await startMic(); }
+      catch (e) {
+        $('overlaySub').textContent = (e && e.name === 'NotAllowedError')
+          ? 'Microphone access is blocked. Allow it in Settings, then tap Start again.' : 'Could not start the mic: ' + (e.message || e);
+        return;
+      }
+    }
     session.n = 0; session.ok = 0; session.times = [];
     recentPos.length = 0;
     phase = 'countdown';
@@ -355,22 +370,44 @@
 
   // ---------- mic input ----------
   const SENS = { low: 9, mid: 6, high: 3.5 };
-  let ac = null, analyser = null, buf = null, noise = 0.002, refractoryUntil = 0;
+  let ac = null, analyser = null, buf = null, micStream = null, noise = 0.002, refractoryUntil = 0;
+  let lastSignal = 0, looping = false, micSilent = false;
+  // Always called from a tap. iOS cuts a web app's mic when it goes to the background or the phone locks,
+  // and the restored page keeps a dead stream (pure zeros) or a stuck AudioContext. So this builds a fresh
+  // context and a fresh stream every time. The context is created before the first await so iOS lets it run.
   async function startMic() {
-    // Create the AudioContext inside the tap (before any await) so iOS lets it run.
-    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const old = { ac, micStream };
+    ac = new (window.AudioContext || window.webkitAudioContext)();
     const resumed = ac.resume();
-    const stream = await navigator.mediaDevices.getUserMedia({
+    try { if (old.micStream) old.micStream.getTracks().forEach((t) => t.stop()); } catch {}
+    try { if (old.ac) old.ac.close(); } catch {}
+    micStream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
     });
     await resumed;
-    const src = ac.createMediaStreamSource(stream);
+    const src = ac.createMediaStreamSource(micStream);
     analyser = ac.createAnalyser();
     analyser.fftSize = 8192; analyser.smoothingTimeConstant = 0;
     src.connect(analyser);
     buf = new Float32Array(analyser.fftSize);
-    requestAnimationFrame(loop);
+    noise = 0.002; lastSignal = performance.now(); setMicSilent(false);
+    if (!looping) { looping = true; requestAnimationFrame(loop); }
     keepAwake();
+  }
+  function micHealthy() {
+    const t = micStream && micStream.getAudioTracks()[0];
+    return !!(t && t.readyState === 'live' && !t.muted && ac && ac.state === 'running' && performance.now() - lastSignal < 1500);
+  }
+  function setMicSilent(v) {
+    if (v === micSilent) return;
+    micSilent = v;
+    $('reconnect').style.display = v ? '' : 'none';
+    $('listenRow').classList.toggle('silent', v);
+    if (v && inSession()) setStatus('No sound from the mic', 'Tap Reconnect mic to turn it back on.', 'bad');
+  }
+  async function reconnectMic() {
+    try { await startMic(); if (inSession() && phase === 'await') setStatus('', 'Listening…'); }
+    catch (e) { setStatus('Mic unavailable', (e && e.name === 'NotAllowedError') ? 'Allow microphone access in Settings, then try again.' : (e.message || String(e)), 'bad'); }
   }
   const rms = (a, s, e) => { let t = 0; for (let i = s; i < e; i++) t += a[i] * a[i]; return Math.sqrt(t / (e - s)); };
   function loop() {
@@ -381,6 +418,10 @@
     const now = rms(buf, N - 1024, N), before = rms(buf, N - 4096, N - 3072);
     $('meter').style.width = Math.min(100, Math.sqrt(now) * 260) + '%';
     const t = performance.now();
+    // A live mic is never perfectly silent. Exact zeros mean iOS has cut the stream.
+    let peak = 0; for (let i = N - 1024; i < N; i++) { const v = buf[i] < 0 ? -buf[i] : buf[i]; if (v > peak) peak = v; }
+    if (peak > 1e-7) lastSignal = t;
+    setMicSilent(S.input === 'mic' && phase !== 'idle' && t - lastSignal > 2000);
     const thr = Math.max(0.004, noise * SENS[S.sens]);
     if (t > refractoryUntil && now > thr && now > before * 2.2) {
       refractoryUntil = t + 380;
@@ -414,7 +455,7 @@
   async function keepAwake() { try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch {} }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') endSession('Paused while the app was in the background.');
-    else { if (ac && ac.state === 'suspended') ac.resume(); if (ac) keepAwake(); }
+    else { if (ac && ac.state !== 'running' && ac.state !== 'closed') ac.resume().catch(() => {}); if (ac) keepAwake(); }
   });
 
   // ---------- MIDI input ----------
@@ -449,6 +490,7 @@
   $('startSession').onclick = startSession;
   $('endSession').onclick = () => endSession();
   $('endSession2').onclick = () => endSession();
+  $('reconnect').onclick = reconnectMic;
 
   // ---------- chips, sheets, settings ----------
   function renderLevels() {
@@ -497,7 +539,7 @@
   async function switchInput() {
     $('inputNote').textContent = inputNotes[S.input];
     if (phase !== 'idle') {
-      if (S.input === 'mic' && !analyser) await startMic();
+      if (S.input === 'mic' && !micHealthy()) await startMic();
       if (S.input === 'midi') await startMidi();
     }
     settingsChanged();
@@ -691,6 +733,7 @@
     sample: (n) => Array.from({ length: n }, () => pick().id),
     items: () => items.map((i) => i.id),
     stats: (s) => { stats = s; saveStats(); },
+    killMic: () => { micStream.getTracks().forEach((t) => t.stop()); },
   };
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
