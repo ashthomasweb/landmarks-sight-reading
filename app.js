@@ -176,11 +176,10 @@
 
   // ---------- staff ----------
   const SW = 224, SH = 262;
-  // Crop the drawing to what this mode needs: fingerings need room above and below, a hand badge needs a little at the top.
-  function staffBox() {
-    if (S.fingers) return [0, SH];
-    return handMode() !== 'off' ? [12, 236] : [24, 236];
-  }
+  // One fixed drawing area in every mode, so the staff never changes size. It leaves just enough
+  // room for fingerings on the most extreme cards (RH above a C6 dyad, LH below C2).
+  const STAFF_BOX = [3, 251];
+  const staffBox = () => STAFF_BOX;
   function drawStaff(it, color) {
     const el = $('staff'); el.innerHTML = '';
     const r = new VF.Renderer(el, VF.Renderer.Backends.SVG);
@@ -213,13 +212,13 @@
     const ys = note.getYs(), top = Math.min(...ys), bottom = Math.max(...ys);
     const col = HAND[it.hand].color;
     const lines = it.hand === 'R'
-      ? it.fingers.map((f, i) => ({ f, y: top - 9 - 13 * i }))                                     // low note's finger nearest
-      : it.fingers.slice().reverse().map((f, i) => ({ f, y: bottom + 19 + 13 * i }));              // high note's finger nearest
+      ? it.fingers.map((f, i) => ({ f, y: top - 8 - 12 * i }))                                     // low note's finger nearest
+      : it.fingers.slice().reverse().map((f, i) => ({ f, y: bottom + 17 + 12 * i }));              // high note's finger nearest
     for (const { f, y } of lines) {
       const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       t.setAttribute('x', cx); t.setAttribute('y', y); t.setAttribute('text-anchor', 'middle');
       t.setAttribute('font-family', '-apple-system, Helvetica, Arial, sans-serif');
-      t.setAttribute('font-size', '14'); t.setAttribute('font-weight', '700'); t.setAttribute('fill', col);
+      t.setAttribute('font-size', '13'); t.setAttribute('font-weight', '700'); t.setAttribute('fill', col);
       t.textContent = f; svg.appendChild(t);
     }
   }
@@ -276,7 +275,6 @@
     $('endSession').style.display = live ? '' : 'none';
     $('tapReveal').style.display = tap && phase === 'await' ? 'flex' : 'none';
     $('tapGrade').style.display = tap && phase === 'reveal' ? 'flex' : 'none';
-    $('tapEnd').style.display = tap && live ? 'flex' : 'none';
   }
 
   function showReady(msg) {
