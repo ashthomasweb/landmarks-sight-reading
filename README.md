@@ -55,7 +55,9 @@ Each card shows a colored badge for the hand. With **Show fingerings** on, the c
 
 The mic can't tell which hand or finger you used, so that part is on the honor system. It still checks the notes. Stats are tracked separately for each hand, so a left-hand G4 is its own card. The Progress keyboard combines both hands into one map.
 
-Cards you're slow on or miss come up more often. The order is random, and the same staff position never appears twice in a row. A card counts as **fluent** once you've answered it at least 3 times, with an average under 1.5 s and fewer than 20% misses.
+**Even coverage.** The order is random, but within a session no card gets more than about one rep ahead of the least-practiced card in the set, and the same staff position never appears twice in a row. Among the cards allowed next, slow or missed cards are a little more likely, and so are cards with fewer all-time reps than the set's average, so lifetime counts even out across sessions too. For heavy focus on trouble spots, build a **Weak spots** set.
+
+**Fingerings are balanced and tracked the same way.** Every finger-and-note combination (for example, F3 with RH 4) has its own speed and accuracy record. On each card, no fingering gets more than about one rep ahead of the least-practiced fingering. Among those, slower fingerings come up a little more often. **Progress** shows a grid of hand × finger (average time and reps) and the slowest note + finger combinations. A card counts as **fluent** once you've answered it at least 3 times, with an average under 1.5 s and fewer than 20% misses.
 
 ## How the mic detection works
 

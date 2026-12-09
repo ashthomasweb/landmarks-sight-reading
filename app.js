@@ -71,9 +71,11 @@
   );
   let stats = store.get('stats', {}); // card id -> {n, miss, ema, last}
   let sets = store.get('sets', []);   // [{id, name, notes, auto?, made?, weak?}]
+  let fstats = store.get('fstats', {}); // card id + '/' + fingers (e.g. "53@b#R/4", "60+64@t#R/1-3") -> {n, miss, ema, last}
   const saveS = () => store.set('settings', S);
   const saveStats = () => store.set('stats', stats);
   const saveSets = () => store.set('sets', sets);
+  const saveF = () => store.set('fstats', fstats);
 
   // ---------- cards ----------
   function source() {
@@ -122,23 +124,31 @@
   let items = [];
   const recentPos = [];
 
-  function weight(it) {
-    const s = stats[it.id];
-    if (!s) return 2.5;
-    const slow = Math.min(3, Math.max(0, (s.ema - 1.2) / 1.0));
-    return 0.4 + slow + 3 * (s.miss / Math.max(1, s.n));
+  // 0 for a fluent card, up to 3 for a slow, often-missed one; 1 if never played.
+  const weakness = (s) => (!s || s.ema == null ? 1
+    : Math.min(1.5, Math.max(0, (s.ema - 1.2) / 1.5)) + 1.5 * (s.miss / Math.max(1, s.n)));
+  function weightedPick(list, w) {
+    let tot = 0; const cum = list.map((x) => (tot += w(x)));
+    const r = Math.random() * tot;
+    return list[cum.findIndex((c) => c >= r)] || list[list.length - 1];
   }
-  // Weighted random. Only the last staff position (last 2 for bigger sets) is held back,
-  // so even a 3–4 card set keeps several real choices every time.
+  // Even coverage first, weak spots second. Within a session, no card gets more than about one rep
+  // ahead of the least-practiced card. Among the cards allowed next, slow or missed ones are likelier,
+  // and so are cards with fewer all-time reps than the set's average, so lifetime counts even out too.
+  // The last staff position (last 2 in bigger sets) is never repeated straight away.
   function pick() {
     const distinct = new Set(items.map((i) => i.pos)).size;
     const hold = distinct <= 1 ? 0 : distinct <= 8 ? 1 : 2;
     const blocked = new Set(recentPos.slice(recentPos.length - hold));
     let list = items.filter((it) => !blocked.has(it.pos));
     if (!list.length) list = items;
-    let tot = 0; const cum = list.map((it) => (tot += weight(it)));
-    const r = Math.random() * tot;
-    const it = list[cum.findIndex((x) => x >= r)] || list[list.length - 1];
+    const sc = (it) => session.count[it.id] || 0;
+    const minC = Math.min(...list.map(sc));
+    list = list.filter((it) => sc(it) <= minC + 1);
+    const life = (it) => (stats[it.id] ? stats[it.id].n : 0);
+    const mean = items.reduce((t, it) => t + life(it), 0) / items.length;
+    const it = weightedPick(list, (x) => (1 + weakness(stats[x.id])) * (1 + Math.min(1, Math.max(0, (mean - life(x)) / (mean + 1)))));
+    session.count[it.id] = sc(it) + 1;
     recentPos.push(it.pos); if (recentPos.length > 4) recentPos.shift();
     return it;
   }
@@ -154,24 +164,35 @@
     6: [[1, 5], [1, 4]],
     7: [[1, 5], [1, 4]],
   };
-  const rnd = (n) => Math.floor(Math.random() * n);
+  const fKey = (it, f) => it.id + '/' + f.join('-');
+  function fingerOptions(it) {
+    if (it.keys.length === 1) return [[1], [2], [3], [4], [5]];
+    return DYAD_FINGERS[it.iv].map(([a, b]) => (it.hand === 'R' ? [a, b] : [b, a])); // aligned with keys, low → high
+  }
+  // Same rule for fingerings, counted all-time per card: no fingering gets more than about one rep ahead
+  // of the least-practiced one on that card. Within that, slow or missed fingerings come up more often.
   function fingersFor(it) {
     if (!S.fingers || !it.hand) return null;
-    if (it.keys.length === 1) return [1 + rnd(5)];
-    const opts = DYAD_FINGERS[it.iv]; const [a, b] = opts[rnd(opts.length)];
-    return it.hand === 'R' ? [a, b] : [b, a]; // aligned with keys, low → high
+    const opts = fingerOptions(it);
+    const n = (f) => (fstats[fKey(it, f)] ? fstats[fKey(it, f)].n : 0);
+    const minN = Math.min(...opts.map(n));
+    return weightedPick(opts.filter((f) => n(f) <= minN + 1), (f) => 1 + weakness(fstats[fKey(it, f)]));
   }
 
   // ---------- session ----------
-  const session = { n: 0, ok: 0, times: [] };
+  const session = { n: 0, ok: 0, times: [], count: {} };
+  function bump(table, key, t, ok) {
+    const s = table[key] || { n: 0, miss: 0, ema: null, last: 0 };
+    s.ema = s.ema == null ? t : 0.65 * s.ema + 0.35 * t;
+    s.n++; if (!ok) s.miss++; s.last = Date.now();
+    table[key] = s;
+  }
   function record(it, secs, ok) {
     session.n++; if (ok) { session.ok++; session.times.push(secs); }
     if (secs > 20) return; // probably stepped away: don't let it skew the map
-    const s = stats[it.id] || { n: 0, miss: 0, ema: null, last: 0 };
     const t = ok ? secs : Math.max(secs, 4);
-    s.ema = s.ema == null ? t : 0.65 * s.ema + 0.35 * t;
-    s.n++; if (!ok) s.miss++; s.last = Date.now();
-    stats[it.id] = s; saveStats();
+    bump(stats, it.id, t, ok); saveStats();
+    if (it.fingers) { bump(fstats, fKey(it, it.fingers), t, ok); saveF(); }
   }
 
   // ---------- staff ----------
@@ -180,12 +201,13 @@
   // room for fingerings on the most extreme cards (RH above a C6 dyad, LH below C2).
   const STAFF_BOX = [3, 251];
   const staffBox = () => STAFF_BOX;
+  const VX = 8, VW = 180; // horizontal crop: brace to right barline
   function drawStaff(it, color) {
     const el = $('staff'); el.innerHTML = '';
     const r = new VF.Renderer(el, VF.Renderer.Backends.SVG);
     r.resize(SW, SH);
     const ctx = r.getContext();
-    const x = 28, w = SW - x - 10;
+    const x = 24, w = 158;
     const treble = new VF.Stave(x, 18, w).addClef('treble');
     const bass = new VF.Stave(x, 118, w).addClef('bass');
     treble.setContext(ctx).draw(); bass.setContext(ctx).draw();
@@ -200,10 +222,10 @@
       if (it.fingers) drawFingers(svg, note, it);
     }
     const [y0, y1] = staffBox();
-    svg.setAttribute('viewBox', `0 ${y0} ${SW} ${y1 - y0}`);
+    svg.setAttribute('viewBox', `${VX} ${y0} ${VW} ${y1 - y0}`);
     svg.removeAttribute('width'); svg.removeAttribute('height');
-    svg.style.aspectRatio = `${SW} / ${y1 - y0}`;
-    svg.style.setProperty('--ar', ((y1 - y0) / SW).toFixed(4));
+    svg.style.aspectRatio = `${VW} / ${y1 - y0}`;
+    svg.style.setProperty('--ar', ((y1 - y0) / VW).toFixed(4));
   }
   // Piano convention: RH fingering stacked above the notes, LH below; the top number belongs to the top note.
   function drawFingers(svg, note, it) {
@@ -268,7 +290,7 @@
     $('mastery').textContent = items.length ? `${items.filter(mastered).length}/${items.length} fluent` : '';
     const t = session.times.slice().sort((a, b) => a - b);
     const med = t.length ? ' · ' + t[t.length >> 1].toFixed(1) + ' s median' : '';
-    $('session').textContent = modeLabel() + (session.n ? ` · ${session.ok}/${session.n} this session${med}` : '');
+    $('session').textContent = (session.n ? `${session.ok}/${session.n}${med} · ` : '') + modeLabel();
     const tap = S.input === 'tap', live = inSession();
     $('listenRow').style.display = tap ? 'none' : 'flex';
     $('skip').style.display = live && phase !== 'countdown' ? '' : 'none';
@@ -300,7 +322,7 @@
         return;
       }
     }
-    session.n = 0; session.ok = 0; session.times = [];
+    session.n = 0; session.ok = 0; session.times = []; session.count = {};
     recentPos.length = 0;
     phase = 'countdown';
     setStatus('', S.input === 'mic' ? 'Get your hands ready. The mic is on.' : 'Get your hands ready.');
@@ -574,6 +596,7 @@
     const per = masterMap(), heat = {};
     for (const [m, p] of Object.entries(per)) heat[m] = p.missRate > 0.25 ? '#d9705f' : p.ema < 1.5 ? '#6cc092' : p.ema < 3 ? '#e3b45a' : '#d98a4f';
     $('heat').innerHTML = keyboardSVG({ heat, landmarks: true });
+    renderFingers();
     const rows = Object.entries(stats).filter(([, s]) => s.n > 0 && s.ema != null)
       .map(([id, s]) => ({ id, s, score: s.ema + 3 * (s.miss / s.n) }))
       .sort((a, b) => b.score - a.score).slice(0, 8);
@@ -586,7 +609,36 @@
         }).join('')
       : '<span style="color:var(--dim)">Nothing yet. Play a few cards.</span>';
   }
-  $('resetStats').onclick = () => { if (confirm('Reset all progress?')) { stats = {}; saveStats(); renderStats(); updateChrome(); } };
+  const heatColor = (ema, missRate) => (missRate > 0.25 ? '#d9705f' : ema < 1.5 ? '#6cc092' : ema < 3 ? '#e3b45a' : '#d98a4f');
+  function renderFingers() {
+    const entries = Object.entries(fstats).filter(([, s]) => s.n > 0 && s.ema != null);
+    $('fingerWrap').style.display = entries.length ? '' : 'none';
+    if (!entries.length) return;
+    // single notes, per hand and finger
+    const agg = {};
+    for (const [k, s] of entries) {
+      const [card, f] = k.split('/'); if (card.includes('+')) continue;
+      const hand = card.split('#')[1]; const a = agg[hand + f] || (agg[hand + f] = { n: 0, miss: 0, emaSum: 0 });
+      a.n += s.n; a.miss += s.miss; a.emaSum += s.ema * s.n;
+    }
+    let g = '<span></span>' + [1, 2, 3, 4, 5].map((f) => `<span class="fh">${f}</span>`).join('');
+    for (const h of ['R', 'L']) {
+      g += `<span class="fh" style="color:${HAND[h].color === '#c2571f' ? '#e08a5a' : '#6aa8d0'}">${HAND[h].short}</span>`;
+      for (let f = 1; f <= 5; f++) {
+        const a = agg[h + f];
+        g += a ? `<span class="fc" style="background:${heatColor(a.emaSum / a.n, a.miss / a.n)}">${(a.emaSum / a.n).toFixed(1)}s<small>${a.n} reps</small></span>`
+               : '<span class="fc empty">–</span>';
+      }
+    }
+    $('fgrid').innerHTML = g;
+    const rows = entries.map(([k, s]) => ({ k, s, score: s.ema + 3 * (s.miss / s.n) })).sort((a, b) => b.score - a.score).slice(0, 8);
+    $('fslow').innerHTML = '<span class="h">Note + finger</span><span class="h">avg</span><span class="h">misses</span>' +
+      rows.map(({ k, s }) => {
+        const [card, f] = k.split('/'); const [pos, hand] = card.split('#'); const keys = pos.split('@')[0].split('+').map(Number);
+        return `<span>${keys.map(nameOf).join(' + ')} <span style="color:var(--dim)">${HAND[hand].short} ${f}</span></span><span>${s.ema.toFixed(1)} s</span><span>${s.miss}/${s.n}</span>`;
+      }).join('');
+  }
+  $('resetStats').onclick = () => { if (confirm('Reset all progress?')) { stats = {}; fstats = {}; saveStats(); saveF(); renderStats(); updateChrome(); } };
 
   // ---------- training sets ----------
   const fmtNotes = (ns) => ns.slice().sort((a, b) => a - b).map(nameOf).join(' ');
@@ -663,7 +715,7 @@
 
   // ---------- export / import ----------
   async function exportProgress() {
-    const data = { app: 'landmarks', version: 2, exported: new Date().toISOString(), settings: S, stats, sets };
+    const data = { app: 'landmarks', version: 3, exported: new Date().toISOString(), settings: S, stats, sets, fstats };
     const d = new Date(), pad = (n) => String(n).padStart(2, '0');
     const name = `landmarks-progress-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
     const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
@@ -686,6 +738,7 @@
     if (!confirm(`Replace progress on this device (${have} cards) with the file from ${when} (${got} cards)?`)) return;
     stats = data.stats; saveStats();
     if (Array.isArray(data.sets)) { sets = data.sets; saveSets(); }
+    fstats = data.fstats && typeof data.fstats === 'object' ? data.fstats : {}; saveF();
     if (data.settings && typeof data.settings === 'object') {
       for (const k of ['notes', 'level', 'showLM', 'midC', 'sens', 'hands', 'fingers', 'weakN']) if (k in data.settings) S[k] = data.settings[k];
       saveS();
@@ -732,6 +785,16 @@
     items: () => items.map((i) => i.id),
     stats: (s) => { stats = s; saveStats(); },
     killMic: () => { micStream.getTracks().forEach((t) => t.stop()); },
+    simulate: (n, secsFor) => {
+      session.count = {}; const shown = {}, fing = {};
+      for (let i = 0; i < n; i++) {
+        const it = Object.assign({}, pick()); it.fingers = fingersFor(it);
+        shown[it.id] = (shown[it.id] || 0) + 1;
+        if (it.fingers) fing[fKey(it, it.fingers)] = (fing[fKey(it, it.fingers)] || 0) + 1;
+        const secs = secsFor ? secsFor(it) : 1 + Math.random(); record(it, secs, secs < 4);
+      }
+      return { shown, fing };
+    },
   };
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
