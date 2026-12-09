@@ -29,6 +29,7 @@
   header { flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 14px 2px; }
   .brand { font-weight: 700; letter-spacing: .02em; font-size: 16px; }
   .brand span { color: var(--accent); }
+  .brand .ver { font-size: 11px; font-weight: 500; color: var(--dim); letter-spacing: 0; margin-left: 4px; }
   .spacer { flex: 1; }
   .iconbtn { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--dim); }
   .iconbtn:active { background: var(--bg2); }
@@ -138,6 +139,7 @@
 
 <div id="start">
   <h1>Land<span>marks</span></h1>
+  <div class="ver" style="color:var(--dim);font-size:13px;margin-top:-10px"></div>
   <p>Read the note, find it on the keys without looking down, and play it. The app listens and times you.</p>
   <button class="btn primary" id="startMic">Start with microphone</button>
   <button class="btn" id="startMidi">Use a MIDI keyboard</button>
@@ -146,7 +148,7 @@
 </div>
 
 <header>
-  <div class="brand">Land<span>marks</span></div>
+  <div class="brand">Land<span>marks</span> <small class="ver"></small></div>
   <div class="spacer"></div>
   <button class="iconbtn" id="openStats" aria-label="Progress">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
@@ -230,12 +232,15 @@
   <div class="kbdlabel" style="padding:4px 0 0"><span>green = under 1.5 s</span><span>amber = slower</span><span>red = misses</span></div>
   <h3>Slowest right now</h3>
   <div class="slowlist" id="slowlist"></div>
-  <div id="fingerWrap" style="display:none">
+  <div id="fingerWrap">
     <h3>Fingers · single notes</h3>
+    <p class="note" id="fingerEmpty" style="margin-top:0"></p>
+    <div id="fingerData" style="display:none">
     <div class="fgrid" id="fgrid"></div>
     <p class="note">Each cell shows the average time and the number of reps for that hand and finger across all notes. With fingerings on, every finger-and-note combination is tracked on its own.</p>
     <h3>Slowest note + finger</h3>
     <div class="slowlist" id="fslow"></div>
+    </div>
   </div>
   <h3>Backup</h3>
   <div class="datarow">

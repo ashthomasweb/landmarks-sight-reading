@@ -4,6 +4,8 @@
   const VF = Vex.Flow;
   const $ = (id) => document.getElementById(id);
   const DEBUG = /[?&]debug/.test(location.search);
+  const APP_VERSION = '1.6';
+  document.querySelectorAll('.ver').forEach((el) => (el.textContent = 'v' + APP_VERSION));
 
   // ---------- music helpers ----------
   const LETTERS = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
@@ -612,7 +614,11 @@
   const heatColor = (ema, missRate) => (missRate > 0.25 ? '#d9705f' : ema < 1.5 ? '#6cc092' : ema < 3 ? '#e3b45a' : '#d98a4f');
   function renderFingers() {
     const entries = Object.entries(fstats).filter(([, s]) => s.n > 0 && s.ema != null);
-    $('fingerWrap').style.display = entries.length ? '' : 'none';
+    $('fingerData').style.display = entries.length ? '' : 'none';
+    $('fingerEmpty').style.display = entries.length ? 'none' : '';
+    $('fingerEmpty').textContent = S.fingers
+      ? 'No finger data yet. Play a session with fingerings on and each finger + note combination will show up here.'
+      : 'Finger tracking is off. Turn on Show fingerings in Settings, then play a session. Every finger + note combination is tracked from then on.';
     if (!entries.length) return;
     // single notes, per hand and finger
     const agg = {};
