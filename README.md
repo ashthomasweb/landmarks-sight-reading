@@ -37,6 +37,8 @@ A session ends when you tap **End**, change what you're drilling (the set, notes
 
 The built-in sets run from **Anchors** (Bass F, Middle C, Treble G) through **+ the Cs**, **Outer guides** (adds C2, G2, F5, C6), **Landmark ±1**, and **Landmark ±2**, up to **Everything** (every white key from C2 to C6).
 
+**Combine sets:** tap chips to add or remove sets. Every selected set's notes are drilled together, and a note that's in two sets counts as one card. At least one set always stays selected. In the Sets screen, **Use only** selects just that set.
+
 To make your own, tap **＋ Sets → New set**, name it, and tap the notes you want. Gold outlines mark the landmarks.
 
 **Weak spots** ranks every white key on your full map by average time plus misses. It takes the 4, 6, or 10 weakest, then adds each one's nearest landmark so you're always practicing against a reference point you know. Rebuild it whenever you like and it refreshes from your latest stats.

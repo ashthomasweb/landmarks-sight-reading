@@ -1,5 +1,5 @@
 // Offline cache: the app works with no connection after the first visit.
-const CACHE = 'landmarks-v8';
+const CACHE = 'landmarks-v9';
 const FILES = ['./', 'index.html', 'app.js', 'detector.js', 'vexflow-bravura.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

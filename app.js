@@ -4,7 +4,7 @@
   const VF = Vex.Flow;
   const $ = (id) => document.getElementById(id);
   const DEBUG = /[?&]debug/.test(location.search);
-  const APP_VERSION = '1.7';
+  const APP_VERSION = '1.8';
   document.querySelectorAll('.ver').forEach((el) => (el.textContent = 'v' + APP_VERSION));
 
   // ---------- music helpers ----------
@@ -68,7 +68,7 @@
     set(k, v) { try { localStorage.setItem('landmarks.' + k, JSON.stringify(v)); } catch {} },
   };
   const S = Object.assign(
-    { input: 'mic', notes: 'single', level: 'anchors', showLM: true, midC: true, sens: 'mid', hands: 'off', fingers: false, weakN: '6' },
+    { input: 'mic', notes: 'single', levels: null, showLM: true, midC: true, sens: 'mid', hands: 'off', fingers: false, weakN: '6' },
     store.get('settings', {})
   );
   let stats = store.get('stats', {}); // card id -> {n, miss, ema, last}
@@ -78,17 +78,24 @@
   const saveStats = () => store.set('stats', stats);
   const saveSets = () => store.set('sets', sets);
   const saveF = () => store.set('fstats', fstats);
+  // Older versions stored a single selected set in S.level
+  if (!Array.isArray(S.levels) || !S.levels.length) { S.levels = [S.level || 'anchors']; delete S.level; saveS(); }
 
   // ---------- cards ----------
-  function source() {
-    if (S.level.startsWith('set:')) {
-      const st = sets.find((x) => 'set:' + x.id === S.level);
-      if (st) return { label: st.name, notes: st.notes.slice().sort((a, b) => a - b) };
-      S.level = 'anchors'; saveS();
-    }
-    const p = PRESETS.find((l) => l.id === S.level) || PRESETS[0];
-    return { label: p.label, notes: p.notes };
+  function resolveSet(id) {
+    if (id.startsWith('set:')) { const st = sets.find((x) => 'set:' + x.id === id); return st ? { label: st.name, notes: st.notes } : null; }
+    const p = PRESETS.find((l) => l.id === id);
+    return p ? { label: p.label, notes: p.notes } : null;
   }
+  // Every selected set's notes, merged (a note in two sets is just one card).
+  function source() {
+    let parts = S.levels.map(resolveSet).filter(Boolean);
+    if (parts.length !== S.levels.length) { S.levels = S.levels.filter(resolveSet); if (!S.levels.length) S.levels = ['anchors']; saveS(); parts = S.levels.map(resolveSet); }
+    const notes = [...new Set(parts.flatMap((p) => p.notes))].sort((a, b) => a - b);
+    const label = parts.length <= 2 ? parts.map((p) => p.label).join(' + ') : `${parts.length} sets (${notes.length} notes)`;
+    return { label, notes };
+  }
+  const selectOnly = (id) => { S.levels = [id]; saveS(); };
   // Fingerings need a hand, so the two settings are kept consistent in the UI (see the Hands and
   // Fingerings handlers): Hands Off always means no hands and no fingerings.
   if (S.hands === 'off' && S.fingers) { S.fingers = false; saveS(); }
@@ -519,12 +526,18 @@
 
   // ---------- chips, sheets, settings ----------
   function renderLevels() {
-    const chip = (id, label, cls = '') => `<button class="chip ${cls} ${id === S.level ? 'on' : ''}" data-id="${id}">${esc(label)}</button>`;
+    const chip = (id, label, cls = '') => `<button class="chip ${cls} ${S.levels.includes(id) ? 'on' : ''}" data-id="${id}">${esc(label)}</button>`;
     $('levels').innerHTML =
       PRESETS.map((l) => chip(l.id, l.label)).join('') +
       sets.map((st) => chip('set:' + st.id, st.name, 'mine')).join('') +
       '<button class="chip add" id="chipSets">＋ Sets</button>';
-    $('levels').querySelectorAll('.chip[data-id]').forEach((b) => (b.onclick = () => { S.level = b.dataset.id; saveS(); settingsChanged(); }));
+    // Tap to add or remove a set. At least one set always stays selected.
+    $('levels').querySelectorAll('.chip[data-id]').forEach((b) => (b.onclick = () => {
+      const id = b.dataset.id;
+      if (S.levels.includes(id)) { if (S.levels.length === 1) return; S.levels = S.levels.filter((x) => x !== id); }
+      else S.levels = [...S.levels, id];
+      saveS(); settingsChanged();
+    }));
     $('chipSets').onclick = () => { renderSets(); openSheet('sets'); };
     const on = $('levels').querySelector('.chip.on'); if (on) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }
@@ -661,15 +674,15 @@
   function renderSets() {
     $('setlist').innerHTML = sets.length
       ? sets.map((st) => `<div class="setrow"><div class="nm">${esc(st.name)}<small>${st.notes.length} notes${st.auto && st.made ? ' · built ' + new Date(st.made).toLocaleDateString() : ''}${st.weak ? ' · weak: ' + fmtNotes(st.weak) : ''}</small></div>
-          <button class="linkbtn" data-use="${st.id}">Use</button><button class="linkbtn" data-edit="${st.id}">Edit</button><button class="linkbtn del" data-del="${st.id}">Delete</button></div>`).join('')
+          <button class="linkbtn" data-use="${st.id}">Use only</button><button class="linkbtn" data-edit="${st.id}">Edit</button><button class="linkbtn del" data-del="${st.id}">Delete</button></div>`).join('')
       : '<p class="note" style="margin:0">No sets yet. Build your own, or let the app build one from your weak spots.</p>';
-    $('setlist').querySelectorAll('[data-use]').forEach((b) => (b.onclick = () => { S.level = 'set:' + b.dataset.use; saveS(); closeSheets(); settingsChanged(); }));
+    $('setlist').querySelectorAll('[data-use]').forEach((b) => (b.onclick = () => { selectOnly('set:' + b.dataset.use); closeSheets(); settingsChanged(); }));
     $('setlist').querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => openBuilder(sets.find((s) => s.id === b.dataset.edit))));
     $('setlist').querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => {
       const st = sets.find((s) => s.id === b.dataset.del);
       if (!confirm(`Delete "${st.name}"? Your progress on its notes is kept.`)) return;
       sets = sets.filter((s) => s !== st); saveSets();
-      if (S.level === 'set:' + st.id) { S.level = 'anchors'; saveS(); }
+      S.levels = S.levels.filter((x) => x !== 'set:' + st.id); if (!S.levels.length) S.levels = ['anchors']; saveS();
       renderSets(); settingsChanged();
     }));
   }
@@ -704,9 +717,8 @@
     const name = $('setName').value.trim() || `My set ${sets.filter((s) => !s.auto).length + 1}`;
     const notes = [...picked].sort((a, b) => a - b);
     if (editing) { editing.name = name; editing.notes = notes; }
-    else { editing = { id: 's' + Date.now().toString(36), name, notes }; sets.push(editing); }
+    else { editing = { id: 's' + Date.now().toString(36), name, notes }; sets.push(editing); selectOnly('set:' + editing.id); }
     saveSets();
-    S.level = 'set:' + editing.id; saveS();
     closeSheets(); settingsChanged();
   };
 
@@ -723,7 +735,7 @@
     weak.forEach((m) => nearestLandmarks(m).forEach((l) => notes.add(l)));
     const st = { id: 'weak', name: 'Weak spots', auto: true, made: Date.now(), weak: weak.slice().sort((a, b) => a - b), notes: [...notes].sort((a, b) => a - b) };
     sets = sets.filter((s) => s.id !== 'weak'); sets.unshift(st); saveSets();
-    S.level = 'set:weak'; saveS();
+    selectOnly('set:weak');
     $('weakNote').textContent = `Built from ${measured.length} measured notes` +
       (filled ? `. ${filled} of the weak picks are notes you haven't played yet, because there wasn't enough data. A session on "Everything" fills in the map.` : '.');
     renderSets(); settingsChanged();
@@ -756,7 +768,9 @@
     if (Array.isArray(data.sets)) { sets = data.sets; saveSets(); }
     fstats = data.fstats && typeof data.fstats === 'object' ? data.fstats : {}; saveF();
     if (data.settings && typeof data.settings === 'object') {
-      for (const k of ['notes', 'level', 'showLM', 'midC', 'sens', 'hands', 'fingers', 'weakN']) if (k in data.settings) S[k] = data.settings[k];
+      for (const k of ['notes', 'levels', 'showLM', 'midC', 'sens', 'hands', 'fingers', 'weakN']) if (k in data.settings) S[k] = data.settings[k];
+      if (!Array.isArray(S.levels) || !S.levels.length) S.levels = [data.settings.level || 'anchors'];
+      if (S.hands === 'off') S.fingers = false;
       saveS();
     }
     renderStats(); settingsChanged();
