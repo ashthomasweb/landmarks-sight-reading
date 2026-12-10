@@ -53,7 +53,7 @@ Choose a hands mode in **Settings → Hands**:
 - **Either:** notes from Bass F (F3) to Treble G (G4) are given to either hand at random. Notes outside that span keep their usual hand.
 - **RH only** / **LH only:** drills one hand, using only the notes it can reach.
 
-Each card shows a colored badge for the hand. **Show fingerings** works with or without hands. With a hand, a card might say "RH, 4, on F3," with the number above the note for RH and below it for LH. With Hands off, you get only a finger number and choose the hand yourself. The number sits above treble notes and below bass notes. For dyads with no hand, either direction of a pair can come up: lower 1 / upper 3 only fits the right hand, so the fingering tells you which hand to use. For dyads, finger pairs fit the interval (a 3rd might be 1-3, 2-4, or 3-5).
+Each card shows a colored badge for the hand. With **Show fingerings** on, the card also asks for a specific finger, as in "RH, 4, on F3." Finger numbers go above the note for RH and below it for LH, with the top number for the top note. For dyads, finger pairs fit the interval (a 3rd might be 1-3, 2-4, or 3-5).
 
 The mic can't tell which hand or finger you used, so that part is on the honor system. It still checks the notes. Stats are tracked separately for each hand, so a left-hand G4 is its own card. The Progress keyboard combines both hands into one map.
 

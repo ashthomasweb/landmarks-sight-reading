@@ -4,7 +4,7 @@
   const VF = Vex.Flow;
   const $ = (id) => document.getElementById(id);
   const DEBUG = /[?&]debug/.test(location.search);
-  const APP_VERSION = '1.9';
+  const APP_VERSION = '2.0';
   document.querySelectorAll('.ver').forEach((el) => (el.textContent = 'v' + APP_VERSION));
 
   // ---------- music helpers ----------
@@ -96,8 +96,9 @@
     return { label, notes };
   }
   const selectOnly = (id) => { S.levels = [id]; saveS(); };
-  // Hands and fingerings are independent. With Hands off, a fingering is just a finger number
-  // (you choose the hand), and it's tracked as note + finger instead of note + hand + finger.
+  // Fingerings need a hand, so the two settings are kept consistent in the UI (see the Hands and
+  // Fingerings handlers): Hands Off always means no hands and no fingerings.
+  if (S.hands === 'off' && S.fingers) { S.fingers = false; saveS(); }
   const handMode = () => S.hands;
   function handsFor(keys, clef) {
     const lo = keys[0], hi = keys[keys.length - 1], natural = clef === 'treble' ? 'R' : 'L';
@@ -176,17 +177,14 @@
     7: [[1, 5], [1, 4]],
   };
   const fKey = (it, f) => it.id + '/' + f.join('-');
-  // Aligned with keys, low → high. With no hand given, a dyad can use either direction of a pair
-  // (lower 1 / upper 3 only fits the right hand, lower 3 / upper 1 only the left), so the fingering picks the hand.
   function fingerOptions(it) {
     if (it.keys.length === 1) return [[1], [2], [3], [4], [5]];
-    const rh = DYAD_FINGERS[it.iv], lh = rh.map(([a, b]) => [b, a]);
-    return it.hand === 'R' ? rh : it.hand === 'L' ? lh : rh.concat(lh);
+    return DYAD_FINGERS[it.iv].map(([a, b]) => (it.hand === 'R' ? [a, b] : [b, a])); // aligned with keys, low → high
   }
   // Same rule for fingerings, counted all-time per card: no fingering gets more than about one rep ahead
   // of the least-practiced one on that card. Within that, slow or missed fingerings come up more often.
   function fingersFor(it) {
-    if (!S.fingers) return null;
+    if (!S.fingers || !it.hand) return null;
     const opts = fingerOptions(it);
     const n = (f) => (fstats[fKey(it, f)] ? fstats[fKey(it, f)].n : 0);
     const minN = Math.min(...opts.map(n));
@@ -246,10 +244,8 @@
     const bb = note.getBoundingBox();
     const cx = bb.getX() + bb.getW() / 2;
     const ys = note.getYs(), top = Math.min(...ys), bottom = Math.max(...ys);
-    // RH above, LH below. With no hand: above treble notes, below bass notes, in a neutral color.
-    const above = it.hand ? it.hand === 'R' : it.clef === 'treble';
-    const col = it.hand ? HAND[it.hand].color : '#8a6410';
-    const lines = above
+    const col = HAND[it.hand].color;
+    const lines = it.hand === 'R'
       ? it.fingers.map((f, i) => ({ f, y: top - 8 - 12 * i }))                                     // low note's finger nearest
       : it.fingers.slice().reverse().map((f, i) => ({ f, y: bottom + 17 + 12 * i }));              // high note's finger nearest
     for (const { f, y } of lines) {
@@ -375,8 +371,7 @@
     updateChrome();
   }
   function answerText(it) {
-    const h = it.hand ? HAND[it.hand].short + (it.fingers ? ' ' + it.fingers.join('-') : '') + ' · '
-      : it.fingers ? 'finger ' + it.fingers.join('-') + ' · ' : '';
+    const h = it.hand ? HAND[it.hand].short + (it.fingers ? ' ' + it.fingers.join('-') : '') + ' · ' : '';
     if (it.keys.length === 1) return `${h}${nameOf(it.keys[0])} · ${describe(it.keys[0])}`;
     return `${h}${it.keys.map(nameOf).join(' + ')} · a ${IV[it.iv]} up from ${describe(it.keys[0])}`;
   }
@@ -589,12 +584,19 @@
   }
   seg('segInput', switchInput);
   seg('segNotes', settingsChanged);
-  seg('segHands', settingsChanged);
+  seg('segHands', () => {
+    if (S.hands === 'off' && S.fingers) { S.fingers = false; saveS(); flashNote('Fingerings turned off, because they need a hand.'); }
+    settingsChanged();
+  });
   seg('segSens');
   seg('segWeakN');
   toggle('tLandmarks', 'showLM', () => { if (phase === 'await' || phase === 'ready') drawKbd(); });
   toggle('tMidC', 'midC', settingsChanged);
-  toggle('tFingers', 'fingers', settingsChanged);
+  toggle('tFingers', 'fingers', () => {
+    if (S.fingers && S.hands === 'off') { S.hands = 'staff'; saveS(); flashNote('Hands set to By staff, because fingerings need a hand.'); }
+    settingsChanged();
+  });
+  function flashNote(msg) { const el = $('handsNote'); el.textContent = msg; el.style.display = ''; clearTimeout(flashNote.t); flashNote.t = setTimeout(() => (el.style.display = 'none'), 5000); }
   $('inputNote').textContent = inputNotes[S.input];
 
   function openSheet(id) { closeSheets(); $('scrim').style.display = 'block'; $(id).classList.add('open'); }
@@ -645,14 +647,12 @@
     const agg = {};
     for (const [k, s] of entries) {
       const [card, f] = k.split('/'); if (card.includes('+')) continue;
-      const hand = card.split('#')[1] || 'A'; const a = agg[hand + f] || (agg[hand + f] = { n: 0, miss: 0, emaSum: 0 });
+      const hand = card.split('#')[1]; if (!hand) continue; const a = agg[hand + f] || (agg[hand + f] = { n: 0, miss: 0, emaSum: 0 });
       a.n += s.n; a.miss += s.miss; a.emaSum += s.ema * s.n;
     }
     let g = '<span></span>' + [1, 2, 3, 4, 5].map((f) => `<span class="fh">${f}</span>`).join('');
-    const rowsShown = ['R', 'L', 'A'].filter((h) => h !== 'A' || [1, 2, 3, 4, 5].some((f) => agg['A' + f]));
-    const rowLabel = { R: ['RH', '#e08a5a'], L: ['LH', '#6aa8d0'], A: ['Any', '#c9a24a'] };
-    for (const h of rowsShown) {
-      g += `<span class="fh" style="color:${rowLabel[h][1]}">${rowLabel[h][0]}</span>`;
+    for (const h of ['R', 'L']) {
+      g += `<span class="fh" style="color:${HAND[h].color === '#c2571f' ? '#e08a5a' : '#6aa8d0'}">${HAND[h].short}</span>`;
       for (let f = 1; f <= 5; f++) {
         const a = agg[h + f];
         g += a ? `<span class="fc" style="background:${heatColor(a.emaSum / a.n, a.miss / a.n)}">${(a.emaSum / a.n).toFixed(1)}s<small>${a.n} reps</small></span>`
@@ -770,6 +770,7 @@
     if (data.settings && typeof data.settings === 'object') {
       for (const k of ['notes', 'levels', 'showLM', 'midC', 'sens', 'hands', 'fingers', 'weakN']) if (k in data.settings) S[k] = data.settings[k];
       if (!Array.isArray(S.levels) || !S.levels.length) S.levels = [data.settings.level || 'anchors'];
+      if (S.hands === 'off') S.fingers = false;
       saveS();
     }
     renderStats(); settingsChanged();
