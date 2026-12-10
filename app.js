@@ -4,7 +4,7 @@
   const VF = Vex.Flow;
   const $ = (id) => document.getElementById(id);
   const DEBUG = /[?&]debug/.test(location.search);
-  const APP_VERSION = '2.0';
+  const APP_VERSION = '2.1';
   document.querySelectorAll('.ver').forEach((el) => (el.textContent = 'v' + APP_VERSION));
 
   // ---------- music helpers ----------
@@ -68,7 +68,7 @@
     set(k, v) { try { localStorage.setItem('landmarks.' + k, JSON.stringify(v)); } catch {} },
   };
   const S = Object.assign(
-    { input: 'mic', notes: 'single', levels: null, showLM: true, midC: true, sens: 'mid', hands: 'off', fingers: false, weakN: '6' },
+    { input: 'mic', notes: 'single', levels: null, catSort: 'pitch', showLM: true, midC: true, sens: 'mid', hands: 'off', fingers: false, weakN: '6' },
     store.get('settings', {})
   );
   let stats = store.get('stats', {}); // card id -> {n, miss, ema, last}
@@ -265,7 +265,7 @@
   // ---------- keyboard ----------
   function keyboardSVG(opts) {
     const { target = [], wrong = [], heat = null, landmarks = false } = opts;
-    const n = WHITES.length, kw = 10, kh = 46, bw = 6.4, bh = 29;
+    const n = WHITES.length, kw = 10, kh = 40, bw = 6.4, bh = 25;
     let s = `<svg viewBox="0 0 ${n * kw} ${kh + 1}" xmlns="http://www.w3.org/2000/svg">`;
     const fillFor = (m, base) => target.includes(m) ? 'var(--ok)' : wrong.includes(m) ? 'var(--bad)' : heat && heat[m] ? heat[m] : base;
     WHITES.forEach((m, i) => {
@@ -555,7 +555,7 @@
     else showReady(empty);
   }
 
-  const segKeys = { segInput: 'input', segNotes: 'notes', segSens: 'sens', segHands: 'hands', segWeakN: 'weakN' };
+  const segKeys = { segInput: 'input', segNotes: 'notes', segSens: 'sens', segHands: 'hands', segWeakN: 'weakN', segSort: 'catSort' };
   function repaintControls() {
     for (const [id, key] of Object.entries(segKeys)) $(id).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(S[key])));
     $('tLandmarks').classList.toggle('on', !!S.showLM); $('tMidC').classList.toggle('on', !!S.midC); $('tFingers').classList.toggle('on', !!S.fingers);
@@ -590,6 +590,7 @@
   });
   seg('segSens');
   seg('segWeakN');
+  seg('segSort', renderCatalog);
   toggle('tLandmarks', 'showLM', () => { if (phase === 'await' || phase === 'ready') drawKbd(); });
   toggle('tMidC', 'midC', settingsChanged);
   toggle('tFingers', 'fingers', () => {
@@ -619,20 +620,51 @@
   }
   function renderStats() {
     const per = masterMap(), heat = {};
-    for (const [m, p] of Object.entries(per)) heat[m] = p.missRate > 0.25 ? '#d9705f' : p.ema < 1.5 ? '#6cc092' : p.ema < 3 ? '#e3b45a' : '#d98a4f';
+    for (const [m, p] of Object.entries(per)) heat[m] = heatColor(p.ema, p.missRate);
     $('heat').innerHTML = keyboardSVG({ heat, landmarks: true });
-    renderFingers();
-    const rows = Object.entries(stats).filter(([, s]) => s.n > 0 && s.ema != null)
-      .map(([id, s]) => ({ id, s, score: s.ema + 3 * (s.miss / s.n) }))
-      .sort((a, b) => b.score - a.score).slice(0, 8);
-    $('slowlist').innerHTML = rows.length
-      ? '<span class="h">Card</span><span class="h">avg</span><span class="h">misses</span>' +
-        rows.map(({ id, s }) => {
-          const [pos, hand] = id.split('#'); const [k, c] = pos.split('@');
-          const extra = (c === 't' ? 'treble' : 'bass') + (hand ? ' · ' + HAND[hand].short : '');
-          return `<span>${k.split('+').map(Number).map(nameOf).join(' + ')} <span style="color:var(--dim)">${extra}</span></span><span>${s.ema.toFixed(1)} s</span><span>${s.miss}/${s.n}</span>`;
-        }).join('')
-      : '<span style="color:var(--dim)">Nothing yet. Play a few cards.</span>';
+    renderSummary(per); renderCatalog(); renderFingers();
+  }
+  function renderSummary(per) {
+    const ps = Object.values(per), reps = ps.reduce((t, p) => t + p.n, 0), miss = ps.reduce((t, p) => t + p.miss, 0);
+    const tile = (v, l) => `<div class="tile"><b>${v}</b><span>${l}</span></div>`;
+    $('sumrow').innerHTML = tile(`${ps.length}/${WHITES.length}`, 'notes played') + tile(reps, 'reps') +
+      tile(reps ? Math.round(100 * (reps - miss) / reps) + '%' : '–', 'correct');
+  }
+
+  // One row per white key (single notes, all staves and hands combined). Tap a row for its breakdown.
+  const openRows = new Set();
+  function renderCatalog() {
+    const per = masterMap();
+    const parts = {}; // midi -> [{id, staff, hand, s}]
+    for (const [id, s] of Object.entries(stats)) {
+      const [pos, hand] = id.split('#'); const [k, c] = pos.split('@');
+      if (k.includes('+') || !s.n || s.ema == null) continue;
+      (parts[k] || (parts[k] = [])).push({ id, staff: c === 't' ? 'Treble staff' : 'Bass staff', hand, s });
+    }
+    const score = (m) => per[m].ema + 3 * per[m].missRate;
+    let order = WHITES.slice();
+    if (S.catSort === 'weak') order.sort((a, b) => (per[b] ? score(b) : -1) - (per[a] ? score(a) : -1));
+    if (S.catSort === 'most') order.sort((a, b) => (per[b] ? per[b].n : 0) - (per[a] ? per[a].n : 0));
+    let h = '<span class="ch">Note</span><span class="ch">Reps</span><span class="ch">✓</span><span class="ch">✗</span><span class="ch">Correct</span><span class="ch">Avg</span>';
+    for (const m of order) {
+      const p = per[m], lm = LANDMARKS[m] ? ' lm' : '';
+      if (!p) { h += `<span class="cn dim${lm}">${nameOf(m)}</span><span class="dim">–</span><span class="dim">–</span><span class="dim">–</span><span class="dim">–</span><span class="dim">–</span>`; continue; }
+      const pct = Math.round(100 * (p.n - p.miss) / p.n);
+      h += `<button class="crow" data-m="${m}"><span class="cn${lm}"><i style="background:${heatColor(p.ema, p.missRate)}"></i>${nameOf(m)}<em>${openRows.has(m) ? '▾' : '▸'}</em></span>` +
+        `<span>${p.n}</span><span class="okc">${p.n - p.miss}</span><span class="${p.miss ? 'badc' : ''}">${p.miss}</span><span>${pct}%</span><span>${p.ema.toFixed(1)} s</span></button>`;
+      if (openRows.has(m)) h += `<div class="cdetail">${detailFor(parts[m] || [])}</div>`;
+    }
+    $('catalog').innerHTML = h;
+    $('catalog').querySelectorAll('.crow').forEach((b) => (b.onclick = () => { const m = +b.dataset.m; openRows.has(m) ? openRows.delete(m) : openRows.add(m); renderCatalog(); }));
+  }
+  function detailFor(list) {
+    list.sort((a, b) => a.staff.localeCompare(b.staff) || String(a.hand).localeCompare(String(b.hand)));
+    return list.map(({ id, staff, hand, s }) => {
+      const head = `<div class="dl"><span>${staff}${hand ? ' · ' + HAND[hand].short : ''}</span><span>${s.n} reps · ${s.n - s.miss} ✓ · ${s.miss} ✗ · ${s.ema.toFixed(1)} s</span></div>`;
+      const fs = Object.entries(fstats).filter(([k]) => k.startsWith(id + '/')).sort();
+      const fl = fs.length ? `<div class="df">Fingers: ${fs.map(([k, f]) => `<span>${k.split('/')[1]}: ${f.n - f.miss}/${f.n}</span>`).join('')}</div>` : '';
+      return head + fl;
+    }).join('') || '<div class="dl"><span>No detail yet</span></div>';
   }
   const heatColor = (ema, missRate) => (missRate > 0.25 ? '#d9705f' : ema < 1.5 ? '#6cc092' : ema < 3 ? '#e3b45a' : '#d98a4f');
   function renderFingers() {
@@ -660,6 +692,7 @@
       }
     }
     $('fgrid').innerHTML = g;
+    if (!$('fslow')) return;
     const rows = entries.map(([k, s]) => ({ k, s, score: s.ema + 3 * (s.miss / s.n) })).sort((a, b) => b.score - a.score).slice(0, 8);
     $('fslow').innerHTML = '<span class="h">Note + finger</span><span class="h">avg</span><span class="h">misses</span>' +
       rows.map(({ k, s }) => {
