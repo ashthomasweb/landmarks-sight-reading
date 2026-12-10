@@ -214,7 +214,8 @@
     <button data-v="off">Off</button><button data-v="staff">By staff</button><button data-v="either">Either</button><button data-v="R">RH</button><button data-v="L">LH</button>
   </div>
   <div class="row"><span>Show fingerings</span><button class="toggle" id="tFingers"></button></div>
-  <p class="note"><b>By staff</b> gives the right hand to treble notes and the left hand to bass notes. <b>Either</b> gives notes from Bass F (F3) to Treble G (G4) to whichever hand comes up, and keeps notes outside that span with their usual hand. <b>RH</b> and <b>LH</b> drill one hand and only use notes that hand can reach. Fingerings go above the note for RH and below it for LH. If Hands is off, turning fingerings on assigns hands by staff. The app can't hear which hand or finger you used, so those are on the honor system. It still checks the notes.</p>
+  <p class="note" id="handsNote" style="display:none;color:var(--accent)"></p>
+  <p class="note"><b>By staff</b> gives the right hand to treble notes and the left hand to bass notes. <b>Either</b> gives notes from Bass F (F3) to Treble G (G4) to whichever hand comes up, and keeps notes outside that span with their usual hand. <b>RH</b> and <b>LH</b> drill one hand and only use notes that hand can reach. Fingerings go above the note for RH and below it for LH. <b>Off</b> means no hands and no fingerings. Fingerings need a hand, so turning them on while Hands is Off switches Hands to By staff. The app can't hear which hand or finger you used, so those are on the honor system. It still checks the notes.</p>
   <h3>Display</h3>
   <div class="row"><span>Mark landmark keys on the keyboard</span><button class="toggle" id="tLandmarks"></button></div>
   <div class="row"><span>Middle C on both staves</span><button class="toggle" id="tMidC"></button></div>

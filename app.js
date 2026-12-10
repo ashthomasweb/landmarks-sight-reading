@@ -4,7 +4,7 @@
   const VF = Vex.Flow;
   const $ = (id) => document.getElementById(id);
   const DEBUG = /[?&]debug/.test(location.search);
-  const APP_VERSION = '1.6';
+  const APP_VERSION = '1.7';
   document.querySelectorAll('.ver').forEach((el) => (el.textContent = 'v' + APP_VERSION));
 
   // ---------- music helpers ----------
@@ -89,7 +89,10 @@
     const p = PRESETS.find((l) => l.id === S.level) || PRESETS[0];
     return { label: p.label, notes: p.notes };
   }
-  const handMode = () => (S.hands === 'off' && S.fingers ? 'staff' : S.hands);
+  // Fingerings need a hand, so the two settings are kept consistent in the UI (see the Hands and
+  // Fingerings handlers): Hands Off always means no hands and no fingerings.
+  if (S.hands === 'off' && S.fingers) { S.fingers = false; saveS(); }
+  const handMode = () => S.hands;
   function handsFor(keys, clef) {
     const lo = keys[0], hi = keys[keys.length - 1], natural = clef === 'treble' ? 'R' : 'L';
     const canR = lo >= RH_MIN, canL = hi <= LH_MAX;
@@ -568,12 +571,19 @@
   }
   seg('segInput', switchInput);
   seg('segNotes', settingsChanged);
-  seg('segHands', settingsChanged);
+  seg('segHands', () => {
+    if (S.hands === 'off' && S.fingers) { S.fingers = false; saveS(); flashNote('Fingerings turned off, because they need a hand.'); }
+    settingsChanged();
+  });
   seg('segSens');
   seg('segWeakN');
   toggle('tLandmarks', 'showLM', () => { if (phase === 'await' || phase === 'ready') drawKbd(); });
   toggle('tMidC', 'midC', settingsChanged);
-  toggle('tFingers', 'fingers', settingsChanged);
+  toggle('tFingers', 'fingers', () => {
+    if (S.fingers && S.hands === 'off') { S.hands = 'staff'; saveS(); flashNote('Hands set to By staff, because fingerings need a hand.'); }
+    settingsChanged();
+  });
+  function flashNote(msg) { const el = $('handsNote'); el.textContent = msg; el.style.display = ''; clearTimeout(flashNote.t); flashNote.t = setTimeout(() => (el.style.display = 'none'), 5000); }
   $('inputNote').textContent = inputNotes[S.input];
 
   function openSheet(id) { closeSheets(); $('scrim').style.display = 'block'; $(id).classList.add('open'); }
